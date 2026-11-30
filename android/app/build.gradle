@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+def run = (System.getenv("RUN_NUMBER") ?: "1").toInteger()
+android {
+  namespace 'com.chetrao.figoobd'
+  compileSdk 34
+  defaultConfig {
+    applicationId "com.chetrao.figoobd"
+    minSdk 29
+    targetSdk 34
+    versionCode run
+    versionName "1.0." + run
+  }
+  signingConfigs {
+    fixed {
+      storeFile file('figo-debug.keystore')
+      storePassword 'android'
+      keyAlias 'figo'
+      keyPassword 'android'
+    }
+  }
+  buildTypes {
+    debug { signingConfig signingConfigs.fixed }
+    release { signingConfig signingConfigs.fixed; minifyEnabled false }
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}

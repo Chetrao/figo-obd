@@ -1,0 +1,627 @@
+package com.chetrao.figoobd;
+
+import android.annotation.SuppressLint;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Foreground service: keeps a Bluetooth link to the ELM327, polls every supported reading,
+ * records trips, runs health checks, and saves everything to app storage. Read-only towards the car.
+ */
+public class LoggerService extends Service {
+    static final String VERSION = "app-1";
+    static final String CHANNEL = "logger";
+    static volatile LoggerService instance;
+    static volatile String status = "Stopped";
+    static volatile String liveText = "";
+    static volatile String tripText = "";
+    static volatile String healthText = "No health check yet.";
+    static volatile boolean snapshotRequested = false;
+    private static final ArrayDeque<String> LOG = new ArrayDeque<>();
+
+    static void log(String dir, String t) {
+        String line = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + " " + dir + " " + t.replace("\r", "\\r").replace("\n", "\\n");
+        synchronized (LOG) { LOG.addLast(line); while (LOG.size() > 400) LOG.removeFirst(); }
+    }
+    static String logText() { synchronized (LOG) { return String.join("\n", LOG); } }
+
+    private Thread worker;
+    private volatile boolean stop;
+    private Elm elm;
+    private PowerManager.WakeLock wakeLock;
+    private SharedPreferences prefs;
+
+    // car session
+    private final Set<String> supported = new TreeSet<>();
+    private boolean isCan = true, carReady = false;
+    private String proto = "", elmId = "";
+    private final Map<String, Object> V = new HashMap<>();
+    private Double volt;
+    private long lastVolt = 0;
+    private int slowI = 0;
+    private final JSONObject carInfo = new JSONObject();
+
+    // trip
+    private JSONObject trip;
+    private JSONArray samples, events, snapshots, o2tests;
+    private List<String> cols;
+    private long tripStart, lastTick, lastSample, lastEvt, lastSave, offSince, lostAt, lastO2;
+    private double dist, fuel, idle, idleFuel, moving, maxSpd, maxRpm;
+    private Double maxCoolant;
+    private Integer warmAt;
+    private int hardAcc, hardBrk;
+    private boolean startSnapDone, warmSnapDone;
+    private final ArrayList<Long> timeouts = new ArrayList<>();
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        prefs = getSharedPreferences("s", MODE_PRIVATE);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Logging", NotificationManager.IMPORTANCE_LOW));
+    }
+
+    private Notification note(String text) {
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle("Figo Health Logger")
+                .setContentText(text)
+                .setOngoing(true)
+                .setContentIntent(pi)
+                .build();
+    }
+
+    private String lastNote = "";
+    private void setStatus(String s) {
+        status = s;
+        if (!s.equals(lastNote)) {
+            lastNote = s;
+            try { getSystemService(NotificationManager.class).notify(1, note(s)); } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        try {
+            startForeground(1, note("Starting…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        } catch (Exception e) {
+            log("!!", "could not start foreground: " + e);
+            status = "Could not start: " + e.getMessage();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (wakeLock == null) {
+            wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "figo:logger");
+            wakeLock.acquire();
+        }
+        if (worker == null || !worker.isAlive()) {
+            stop = false;
+            worker = new Thread(this::runLoop, "obd");
+            worker.start();
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        stop = true;
+        if (worker != null) worker.interrupt();
+        if (elm != null) elm.close();
+        endTrip("logging stopped");
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        status = "Stopped";
+        instance = null;
+        super.onDestroy();
+    }
+
+    // ---------------------------------------------------------------- main loop
+    @SuppressLint("MissingPermission")
+    private void runLoop() {
+        while (!stop) {
+            try {
+                if (elm == null || !elm.isOpen()) {
+                    carReady = false;
+                    String addr = prefs.getString("addr", null);
+                    if (addr == null) { setStatus("Pick your scanner in the app"); sleep(5000); continue; }
+                    BluetoothAdapter ad = getSystemService(BluetoothManager.class).getAdapter();
+                    if (ad == null || !ad.isEnabled()) { setStatus("Bluetooth is off"); checkLost(); sleep(10000); continue; }
+                    BluetoothDevice d = ad.getRemoteDevice(addr);
+                    setStatus("Looking for scanner…");
+                    elm = new Elm();
+                    elm.log = LoggerService::log;
+                    try {
+                        ad.cancelDiscovery();
+                        elm.connect(d);
+                    } catch (IOException e) {
+                        elm.close(); elm = null;
+                        setStatus("Scanner not in range, retrying");
+                        checkLost();
+                        sleep(15000);
+                        continue;
+                    }
+                }
+                if (!carReady) {
+                    if (initElm()) {
+                        carReady = true;
+                        if (trip != null && lostAt > 0) evt("link", "reconnected after " + (System.currentTimeMillis() - lostAt) / 1000 + " s");
+                        lostAt = 0;
+                        setStatus("Logging");
+                    } else {
+                        setStatus("Scanner connected, car not answering (engine off?)");
+                        tickEngineOff();
+                        sleep(10000);
+                        continue;
+                    }
+                }
+                pollCycle();
+            } catch (IOException e) {
+                log("!!", "link lost: " + e.getMessage());
+                if (elm != null) elm.close();
+                elm = null;
+                carReady = false;
+                if (trip != null && lostAt == 0) { lostAt = System.currentTimeMillis(); evt("link", "lost connection"); }
+                setStatus("Scanner lost, retrying");
+                sleep(3000);
+            } catch (Exception e) {
+                log("!!", "error: " + e);
+                sleep(2000);
+            }
+        }
+    }
+
+    private void checkLost() {
+        if (trip != null) {
+            if (lostAt == 0) { lostAt = System.currentTimeMillis(); evt("link", "lost connection"); }
+            else if (System.currentTimeMillis() - lostAt > 180000) endTrip("scanner gone for 3 min");
+        }
+    }
+
+    private void tickEngineOff() {
+        if (trip != null) {
+            if (offSince == 0) offSince = System.currentTimeMillis();
+            else if (System.currentTimeMillis() - offSince > 60000) endTrip("engine off for 60 s");
+            saveTripMaybe();
+        }
+    }
+
+    private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) {} }
+
+    private String cmd(String c, int timeout) throws IOException {
+        String r = elm.send(c, timeout);
+        String u = r.toUpperCase(Locale.US);
+        if (u.contains("TIMEOUT") || u.contains("STOPPED") || u.contains("CAN ERROR") || u.contains("BUFFER FULL")) {
+            evt("scanner", c + " -> " + r.trim().replace("\r", " "));
+            long now = System.currentTimeMillis();
+            timeouts.add(now);
+            timeouts.removeIf(t -> now - t > 20000);
+            if (timeouts.size() >= 6) { timeouts.clear(); throw new IOException("too many timeouts"); }
+        }
+        return r;
+    }
+    private String cmd(String c) throws IOException { return cmd(c, 4000); }
+
+    private boolean initElm() throws IOException {
+        cmd("ATZ", 5000);
+        sleep(500);
+        for (String c : new String[]{"ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATSP0"}) cmd(c, 2000);
+        String r = cmd("0100", 15000);
+        int[] b = Obd.bytesFor(r, "4100", 4);
+        if (b == null) return false;
+        supported.clear();
+        addSup(b, 0);
+        for (int base : new int[]{0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0}) {
+            if (!supported.contains(Obd.hex2(base))) break;
+            int[] bb = Obd.bytesFor(cmd("01" + Obd.hex2(base)), "41" + Obd.hex2(base), 4);
+            if (bb == null) break;
+            addSup(bb, base);
+        }
+        String dp = cmd("ATDPN", 2000).replaceAll("[^0-9A-Ca-c]", "");
+        String last = dp.isEmpty() ? "" : dp.substring(dp.length() - 1).toUpperCase(Locale.US);
+        isCan = "6789ABC".contains(last) && !last.isEmpty();
+        proto = String.join(" ", Obd.lines(cmd("ATDP", 2000)));
+        elmId = String.join(" ", Obd.lines(cmd("ATI", 2000)));
+        log("..", "supported: " + supported + " can=" + isCan);
+        return true;
+    }
+
+    private void addSup(int[] b, int base) {
+        for (int i = 0; i < 32; i++) if ((b[i >> 3] & (0x80 >> (i & 7))) != 0) supported.add(Obd.hex2(base + i + 1));
+    }
+
+    private List<String> pollable() {
+        List<String> l = new ArrayList<>();
+        for (String p : supported) if (!Obd.ONCE.contains(p) && !Obd.BITMAPS.contains(p)) l.add(p);
+        return l;
+    }
+
+    private Object readPid(String p) throws IOException {
+        String r = cmd("01" + p, 2500);
+        Obd.Pid d = Obd.PIDS.get(p);
+        if (d == null) {
+            String h = Obd.rawAfter(r, "41" + p);
+            return h == null ? null : h.substring(0, Math.min(16, h.length()));
+        }
+        int[] b = Obd.bytesFor(r, "41" + p, d.bytes);
+        if (b == null) return null;
+        try { return d.dec.f(b); } catch (Exception e) { return null; }
+    }
+
+    private Double num(String k) { Object o = V.get(k); return o instanceof Double ? (Double) o : null; }
+    private double numOr(String k, double def) { Double d = num(k); return d == null ? def : d; }
+
+    private void pollCycle() throws IOException {
+        long t0 = System.currentTimeMillis();
+        List<String> poll = pollable();
+        List<String> fast = new ArrayList<>();
+        for (String p : Obd.FAST) if (poll.contains(p) && !(p.equals("0B") && poll.contains("10"))) fast.add(p);
+        List<String> slow = new ArrayList<>();
+        for (String p : poll) if (!fast.contains(p)) slow.add(p);
+        for (String p : fast) { V.put(p, readPid(p)); if (stop) return; }
+        for (int k = 0; k < 2 && !slow.isEmpty(); k++) { String p = slow.get(slowI++ % slow.size()); V.put(p, readPid(p)); }
+        if (System.currentTimeMillis() - lastVolt > 10000) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+\\.\\d)\\s*V").matcher(cmd("ATRV", 2000));
+            if (m.find()) volt = Double.parseDouble(m.group(1));
+            lastVolt = System.currentTimeMillis();
+        }
+        double lph = fuelRate();
+        tripTick(lph);
+        renderLive(lph);
+        autoTasks();
+        long el = System.currentTimeMillis() - t0;
+        if (el < 300) sleep(300 - el);
+    }
+
+    private double fuelRate() {
+        double rpm = numOr("0C", 0);
+        if (rpm < 300) return 0;
+        double cal = prefD("cal", 1.0), disp = prefD("disp", 1.2);
+        Double fr = num("5E");
+        if (fr != null) return fr * cal;
+        Double maf = num("10");
+        if (maf == null && num("0B") != null) {
+            double iat = numOr("0F", 30) + 273.15;
+            maf = (rpm / 120) * (num("0B") * disp * 0.85 / (8.314 * iat)) * 28.97;
+        }
+        if (maf == null) return 0;
+        if (numOr("0D", 0) > 15 && numOr("11", 20) < 12 && rpm > 1400 && numOr("0B", 50) < 25) return 0.05;
+        return maf * 3600 / (14.7 * 745) * cal;
+    }
+
+    private double prefD(String k, double def) {
+        try { return Double.parseDouble(prefs.getString(k, String.valueOf(def))); } catch (Exception e) { return def; }
+    }
+
+    // ---------------------------------------------------------------- trips
+    private void evt(String type, String msg) {
+        log("**", type + ": " + msg);
+        if (trip == null || events.length() > 1500) return;
+        JSONArray e = new JSONArray();
+        e.put((System.currentTimeMillis() - tripStart) / 1000);
+        e.put(type);
+        e.put(msg);
+        events.put(e);
+    }
+
+    private void newTrip() {
+        tripStart = System.currentTimeMillis();
+        trip = new JSONObject();
+        samples = new JSONArray(); events = new JSONArray(); snapshots = new JSONArray(); o2tests = new JSONArray();
+        cols = new ArrayList<>();
+        cols.add("t"); cols.add("volt"); cols.add("lph");
+        cols.addAll(pollable());
+        dist = fuel = idle = idleFuel = moving = maxSpd = maxRpm = 0;
+        maxCoolant = null; warmAt = null; hardAcc = hardBrk = 0;
+        lastTick = lastSample = lastEvt = lastSave = offSince = lostAt = 0;
+        startSnapDone = warmSnapDone = false;
+        try {
+            trip.put("id", "t" + tripStart);
+            trip.put("v", VERSION);
+            trip.put("source", "android-app");
+            trip.put("start", tripStart);
+            trip.put("car", "2014 Ford Figo 1.2 petrol");
+            trip.put("odo", prefs.getString("odo", ""));
+            trip.put("price", prefD("price", 103));
+            trip.put("proto", proto);
+            trip.put("elm", elmId);
+            trip.put("supported", new JSONArray(supported));
+            trip.put("cols", new JSONArray(cols));
+        } catch (Exception ignored) {}
+        evt("trip", "started");
+    }
+
+    private void tripTick(double lph) {
+        long now = System.currentTimeMillis();
+        double rpm = numOr("0C", 0), spd = numOr("0D", 0);
+        if (trip == null) { if (rpm > 300) newTrip(); else return; }
+        double dt = lastTick == 0 ? 0 : Math.min(15, (now - lastTick) / 1000.0);
+        lastTick = now;
+        if (rpm > 300) {
+            offSince = 0;
+            dist += spd * dt / 3600;
+            fuel += lph * dt / 3600;
+            if (spd < 2) { idle += dt; idleFuel += lph * dt / 3600; } else moving += dt;
+            maxSpd = Math.max(maxSpd, spd);
+            maxRpm = Math.max(maxRpm, rpm);
+        } else {
+            if (offSince == 0) offSince = now;
+            if (now - offSince > 60000) { endTrip("engine off for 60 s"); return; }
+        }
+        Double ct = num("05");
+        if (ct != null) {
+            maxCoolant = maxCoolant == null ? ct : Math.max(maxCoolant, ct);
+            if (warmAt == null && ct >= 80) warmAt = (int) ((now - tripStart) / 1000);
+        }
+        if (now - lastSample >= 1000) {
+            int ts = (int) ((now - tripStart) / 1000);
+            JSONArray row = new JSONArray();
+            for (String c : cols) {
+                Object v;
+                if (c.equals("t")) v = ts;
+                else if (c.equals("volt")) v = volt;
+                else if (c.equals("lph")) v = lph;
+                else v = V.get(c);
+                if (v instanceof Double) {
+                    double dv = (Double) v;
+                    int dp = (c.equals("14") || c.equals("15") || c.equals("volt")) ? 3 : 2;
+                    double f = Math.pow(10, dp);
+                    row.put(Math.round(dv * f) / f);
+                } else row.put(v == null ? JSONObject.NULL : v);
+            }
+            int ip = cols.indexOf("0D");
+            if (samples.length() > 0 && ip >= 0) {
+                JSONArray prev = samples.optJSONArray(samples.length() - 1);
+                double pv = prev.optDouble(ip, spd);
+                double dvdt = (spd - pv) / Math.max(1, ts - prev.optInt(0, ts - 1));
+                if (now - lastEvt > 4000) {
+                    if (dvdt >= 9) { hardAcc++; lastEvt = now; }
+                    else if (dvdt <= -11) { hardBrk++; lastEvt = now; }
+                }
+            }
+            samples.put(row);
+            lastSample = now;
+        }
+        saveTripMaybe();
+    }
+
+    private void saveTripMaybe() {
+        long now = System.currentTimeMillis();
+        if (trip != null && now - lastSave > 15000) { lastSave = now; Store.saveTrip(this, fillTrip(false)); }
+    }
+
+    private JSONObject fillTrip(boolean ended) {
+        try {
+            trip.put("end", System.currentTimeMillis());
+            trip.put("ended", ended);
+            trip.put("dist", dist); trip.put("fuel", fuel); trip.put("idle", idle); trip.put("idleFuel", idleFuel);
+            trip.put("moving", moving); trip.put("maxSpd", maxSpd); trip.put("maxRpm", maxRpm);
+            trip.put("maxCoolant", maxCoolant == null ? JSONObject.NULL : maxCoolant);
+            trip.put("warmAt", warmAt == null ? JSONObject.NULL : warmAt);
+            trip.put("hardAcc", hardAcc); trip.put("hardBrk", hardBrk);
+            trip.put("samples", samples); trip.put("events", events); trip.put("snapshots", snapshots); trip.put("o2tests", o2tests);
+        } catch (Exception ignored) {}
+        return trip;
+    }
+
+    private synchronized void endTrip(String why) {
+        if (trip == null) return;
+        evt("trip", "ended: " + why);
+        JSONObject t = fillTrip(true);
+        trip = null;
+        offSince = 0; lostAt = 0;
+        if (dist > 0.05 || samples.length() > 30 || snapshots.length() > 0) Store.saveTrip(this, t);
+        else Store.deleteTrip(this, t.optString("id"));
+        tripText = "Last trip saved: " + String.format(Locale.US, "%.2f km, %d samples", dist, samples.length());
+    }
+
+    // ---------------------------------------------------------------- automatic checks
+    private void autoTasks() throws IOException {
+        if (trip == null) {
+            if (snapshotRequested) { snapshotRequested = false; takeSnapshot("manual"); }
+            return;
+        }
+        if (snapshotRequested) { snapshotRequested = false; takeSnapshot("manual"); return; }
+        if (!startSnapDone) { startSnapDone = true; takeSnapshot("start of trip"); return; }
+        long now = System.currentTimeMillis();
+        double warmFor = warmAt == null ? 0 : (now - tripStart) / 1000.0 - warmAt;
+        if (!warmSnapDone && numOr("05", 0) >= 85 && warmFor > 300) { warmSnapDone = true; takeSnapshot("engine warm"); return; }
+        if (supported.contains("14") && numOr("05", 0) >= 80 && now - lastO2 > 300000) {
+            Double fs = num("03");
+            double spd = numOr("0D", 0);
+            if (spd < 5 && fs != null && fs == 2) { lastO2 = now; o2Test("idle"); }
+            else if (spd >= 40) { lastO2 = now; o2Test("cruise"); }
+        }
+    }
+
+    private void o2Test(String cond) throws IOException {
+        evt("test", "O2 switching test (" + cond + ")");
+        List<double[]> pts = new ArrayList<>();
+        long t0 = System.currentTimeMillis();
+        while (System.currentTimeMillis() - t0 < 8000 && !stop) {
+            int[] b = Obd.bytesFor(cmd("0114", 1500), "4114", 2);
+            if (b != null) pts.add(new double[]{System.currentTimeMillis() - t0, b[0] / 200.0});
+        }
+        int cross = 0; double mn = 9, mx = -1;
+        for (int i = 0; i < pts.size(); i++) {
+            double v = pts.get(i)[1];
+            mn = Math.min(mn, v); mx = Math.max(mx, v);
+            if (i > 0 && (pts.get(i - 1)[1] - 0.45) * (v - 0.45) < 0) cross++;
+        }
+        try {
+            JSONObject o = new JSONObject();
+            o.put("at", (System.currentTimeMillis() - tripStart) / 1000);
+            o.put("cond", cond); o.put("n", pts.size()); o.put("secs", 8); o.put("crossings", cross);
+            o.put("min", pts.isEmpty() ? JSONObject.NULL : mn); o.put("max", pts.isEmpty() ? JSONObject.NULL : mx);
+            o.put("rpm", V.get("0C") == null ? JSONObject.NULL : V.get("0C"));
+            o.put("coolant", V.get("05") == null ? JSONObject.NULL : V.get("05"));
+            if (trip != null) o2tests.put(o);
+        } catch (Exception ignored) {}
+    }
+
+    private JSONArray monitors(int[] st) {
+        JSONArray out = new JSONArray();
+        if (st == null) return out;
+        int B = st[1], C = st[2], D = st[3];
+        Object[][] m = {{"Misfire", B & 1, B & 16}, {"Fuel system", B & 2, B & 32}, {"Sensors & components", B & 4, B & 64}};
+        List<Object[]> list = new ArrayList<>(List.of(m));
+        if ((B & 8) == 0) {
+            String[] n = {"Catalytic converter", "Heated catalyst", "Evaporative system", "Secondary air", "A/C refrigerant", "Oxygen sensors", "Oxygen sensor heaters", "EGR / VVT"};
+            for (int i = 0; i < 8; i++) list.add(new Object[]{n[i], C & (1 << i), D & (1 << i)});
+        }
+        for (Object[] x : list) {
+            if ((Integer) x[1] == 0) continue;
+            try { JSONObject o = new JSONObject(); o.put("test", x[0]); o.put("done", (Integer) x[2] == 0); out.put(o); } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    private JSONObject readMode06() throws IOException {
+        JSONObject res = new JSONObject();
+        JSONArray tests = new JSONArray();
+        try {
+            if (!isCan) { res.put("note", "not a CAN car"); return res; }
+            Set<String> mids = new TreeSet<>();
+            for (int base : new int[]{0, 0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE0}) {
+                if (base != 0 && !mids.contains(Obd.hex2(base))) break;
+                int[] b = Obd.bytesFor(cmd("06" + Obd.hex2(base)), "46" + Obd.hex2(base), 4);
+                if (b == null) break;
+                for (int i = 0; i < 32; i++) if ((b[i >> 3] & (0x80 >> (i & 7))) != 0) mids.add(Obd.hex2(base + i + 1));
+            }
+            for (String m : mids) {
+                if (Obd.BITMAPS.contains(m)) continue;
+                String r = cmd("06" + m);
+                String h = Obd.rawAfter(r, "46" + m);
+                if (h == null) { JSONObject o = new JSONObject(); o.put("mid", m); o.put("name", Obd.midName(m)); o.put("raw", Obd.joinHex(r)); tests.put(o); continue; }
+                String body = m + h;
+                for (int k = 0; k + 18 <= body.length(); k += 18) {
+                    String rec = body.substring(k, k + 18);
+                    if (!rec.startsWith(m)) break;
+                    int val = Integer.parseInt(rec.substring(6, 10), 16), min = Integer.parseInt(rec.substring(10, 14), 16), max = Integer.parseInt(rec.substring(14, 18), 16);
+                    JSONObject o = new JSONObject();
+                    o.put("mid", m); o.put("name", Obd.midName(m)); o.put("tid", rec.substring(2, 4)); o.put("uas", rec.substring(4, 6));
+                    o.put("val", val); o.put("min", min); o.put("max", max); o.put("pass", val >= min && val <= max);
+                    tests.put(o);
+                }
+            }
+            res.put("tests", tests);
+        } catch (IOException e) { throw e; } catch (Exception e) { try { res.put("error", e.toString()); } catch (Exception ignored) {} }
+        return res;
+    }
+
+    private JSONArray toJson(List<String> l) { return l == null ? null : new JSONArray(l); }
+
+    private void takeSnapshot(String label) throws IOException {
+        evt("snapshot", label);
+        setStatus("Running health check (" + label + ")");
+        JSONObject s = new JSONObject();
+        try {
+            s.put("label", label);
+            s.put("at", trip == null ? JSONObject.NULL : (System.currentTimeMillis() - tripStart) / 1000);
+            s.put("time", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(new Date()));
+            JSONObject live = new JSONObject();
+            live.put("rpm", V.get("0C")); live.put("coolant", V.get("05")); live.put("speed", V.get("0D"));
+            live.put("ltft", V.get("07")); live.put("stft", V.get("06")); live.put("volt", volt);
+            s.put("live", live);
+            int[] st = Obd.bytesFor(cmd("0101"), "4101", 4);
+            if (st != null) { JSONObject o = new JSONObject(); o.put("mil", (st[0] & 0x80) != 0); o.put("count", st[0] & 0x7F); s.put("status", o); }
+            s.put("monitors", monitors(st));
+            if (supported.contains("41")) { int[] c = Obd.bytesFor(cmd("0141"), "4141", 4); if (c != null) s.put("thisCycle", monitors(c)); }
+            List<String> stored = Obd.parseDtcs(cmd("03", 5000), "43", isCan);
+            List<String> pending = Obd.parseDtcs(cmd("07", 5000), "47", isCan);
+            List<String> perm = Obd.parseDtcs(cmd("0A", 5000), "4A", isCan);
+            s.put("stored", stored == null ? JSONObject.NULL : toJson(stored));
+            s.put("pending", pending == null ? JSONObject.NULL : toJson(pending));
+            s.put("permanent", perm == null ? JSONObject.NULL : toJson(perm));
+            int[] ff = Obd.bytesFor(cmd("020200"), "420200", 2);
+            if (ff != null && (ff[0] != 0 || ff[1] != 0)) {
+                JSONObject f = new JSONObject();
+                f.put("dtc", Obd.decodeDtc(Obd.hex2(ff[0]) + Obd.hex2(ff[1])));
+                for (String p : new String[]{"04", "05", "06", "07", "0B", "0C", "0D", "0E", "0F", "11", "03"}) {
+                    Obd.Pid d = Obd.PIDS.get(p);
+                    int[] b = Obd.bytesFor(cmd("02" + p + "00"), "42" + p + "00", d.bytes);
+                    if (b != null) f.put(p, d.dec.f(b));
+                }
+                s.put("freeze", f);
+            }
+            JSONObject counters = new JSONObject();
+            String[][] cs = {{"21", "km with check-engine light on"}, {"31", "km since codes cleared"}, {"30", "warm-ups since codes cleared"}, {"4D", "minutes with light on"}, {"4E", "minutes since codes cleared"}, {"1F", "seconds since engine start"}};
+            for (String[] c : cs) {
+                if (!supported.contains(c[0])) continue;
+                int[] b = Obd.bytesFor(cmd("01" + c[0]), "41" + c[0], c[0].equals("30") ? 1 : 2);
+                if (b != null) counters.put(c[1], c[0].equals("30") ? b[0] : Obd.u16(b));
+            }
+            s.put("counters", counters);
+            for (String p : new String[]{"13", "1C", "12", "1D", "1E", "51"}) {
+                if (!supported.contains(p)) continue;
+                int[] b = Obd.bytesFor(cmd("01" + p), "41" + p, 1);
+                if (b != null) s.put("pid" + p, b[0]);
+            }
+            s.put("mode06", readMode06());
+            if (!carInfo.has("vin") || label.equals("manual")) {
+                carInfo.put("vin", Obd.asciiAfter(cmd("0902", 5000), "4902"));
+                carInfo.put("cal", Obd.asciiAfter(cmd("0904", 5000), "4904"));
+                carInfo.put("cvn", Obd.rawAfter(cmd("0906", 5000), "4906"));
+                carInfo.put("ecu", Obd.asciiAfter(cmd("090A", 5000), "490A"));
+                carInfo.put("iupr", Obd.rawAfter(cmd("0908", 5000), "4908"));
+                carInfo.put("proto", proto); carInfo.put("elm", elmId);
+            }
+            s.put("car", new JSONObject(carInfo.toString()));
+        } catch (IOException e) { throw e; } catch (Exception e) { try { s.put("error", e.toString()); } catch (Exception ignored) {} }
+        if (trip != null) { snapshots.put(s); Store.saveTrip(this, fillTrip(false)); }
+        Store.saveLastHealth(this, s);
+        healthText = Store.healthSummary(s);
+        setStatus("Logging");
+    }
+
+    // ---------------------------------------------------------------- UI text
+    private void renderLive(double lph) {
+        StringBuilder sb = new StringBuilder();
+        String[] order = {"0C", "0D", "05", "07", "06", "0B", "10", "11", "04", "0F", "0E", "14", "15", "03"};
+        for (String p : order) {
+            if (!V.containsKey(p)) continue;
+            Obd.Pid d = Obd.PIDS.get(p);
+            Object v = V.get(p);
+            String val = v instanceof Double ? String.format(Locale.US, p.equals("14") || p.equals("15") ? "%.2f" : "%.1f", (Double) v) : "–";
+            sb.append(d.name).append(": ").append(val).append(" ").append(d.unit).append("\n");
+        }
+        if (volt != null) sb.append("Battery: ").append(volt).append(" V\n");
+        sb.append(String.format(Locale.US, "Fuel flow: %.2f L/h\n", lph));
+        liveText = sb.toString();
+        if (trip != null) {
+            long secs = (System.currentTimeMillis() - tripStart) / 1000;
+            tripText = String.format(Locale.US, "Trip: %d min %02d s · %.2f km · %d samples · %d health checks · %d O2 tests · mileage %s",
+                    secs / 60, secs % 60, dist, samples.length(), snapshots.length(), o2tests.length(),
+                    fuel > 0.01 ? String.format(Locale.US, "%.1f km/L", dist / fuel) : "–");
+        }
+    }
+}
