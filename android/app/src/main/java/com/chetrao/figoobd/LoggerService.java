@@ -395,7 +395,7 @@ public class LoggerService extends Service {
                     double dv = (Double) v;
                     int dp = (c.equals("14") || c.equals("15") || c.equals("volt")) ? 3 : 2;
                     double f = Math.pow(10, dp);
-                    row.put(Math.round(dv * f) / f);
+                    row.put((Object) Double.valueOf(Math.round(dv * f) / f));
                 } else row.put(v == null ? JSONObject.NULL : v);
             }
             int ip = cols.indexOf("0D");
