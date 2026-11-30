@@ -291,6 +291,14 @@ fun HealthScreen(tick: Int) {
     Screen {
         Text("Health", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("🟢 healthy · 🟡 keep an eye on · 🔴 needs attention · ⚪ not measured yet. A guide, not a mechanic's diagnosis.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section("Ask Claude about my car") {
+            Text("Sends your data and a ready-made question straight to the Claude app for a full health review. Nothing to save or upload.", fontSize = 13.sp)
+            Row {
+                Button(onClick = { AskClaude.share(ctx, 1, "the last 24 hours") }, Modifier.weight(1f).padding(end = 4.dp)) { Text("Today") }
+                Button(onClick = { AskClaude.share(ctx, 7, "the last 7 days") }, Modifier.weight(1f).padding(end = 4.dp)) { Text("7 days") }
+                Button(onClick = { AskClaude.share(ctx, 0, "all recorded trips") }, Modifier.weight(1f)) { Text("All") }
+            }
+        }
         Section("Run a test") {
             fun need(): Boolean { if (!running) toast(ctx, "Start logging first (Home tab)"); return running }
             Button(onClick = { if (need()) { LoggerService.snapshotRequested = true; toast(ctx, "Health check requested") } }, Modifier.fillMaxWidth()) { Text("Full health check") }

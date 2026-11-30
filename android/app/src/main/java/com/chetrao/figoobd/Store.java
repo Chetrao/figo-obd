@@ -85,6 +85,14 @@ final class Store {
 
     /** Same shape as the web page's export, so one analysis works for both. */
     static String exportAll(Context c) throws Exception {
+        JSONObject e = buildExport(c, 0);
+        String name = "carpulse-export-" + stamp() + ".json";
+        writeDownload(c, name, "application/json", e.toString());
+        return name + " (" + e.getJSONArray("trips").length() + " trips)";
+    }
+
+    /** Export of trips that started at or after sinceMs (0 = everything), only for the active car when one is set. */
+    static JSONObject buildExport(Context c, long sinceMs) throws Exception {
         JSONObject e = new JSONObject();
         e.put("format", "carpulse-export");
         e.put("version", LoggerService.VERSION);
@@ -104,11 +112,19 @@ final class Store {
         for (Map.Entry<String, Obd.Pid> en : Obd.PIDS.entrySet()) names.put(en.getKey(), en.getValue().name + (en.getValue().unit.isEmpty() ? "" : " (" + en.getValue().unit + ")"));
         e.put("pid_names", names);
         JSONArray trips = new JSONArray();
-        for (File f : tripFiles(c)) { JSONObject t = read(f); if (t != null) trips.put(t); }
+        String carId = p.getString("carId", "");
+        for (File f : tripFiles(c)) {
+            JSONObject t = read(f);
+            if (t == null || t.optLong("start") < sinceMs) continue;
+            String tc = t.optString("carId", "");
+            if (!carId.isEmpty() && !tc.isEmpty() && !tc.equals(carId)) continue;
+            trips.put(t);
+        }
         e.put("trips", trips);
-        String name = "carpulse-export-" + stamp() + ".json";
-        writeDownload(c, name, "application/json", e.toString());
-        return name + " (" + trips.length() + " trips)";
+        JSONObject latest = new JSONObject();
+        for (String n : new String[]{"last-health.json", "last-metrics.json", "last-o2.json", "last-ac.json"}) { JSONObject o = readJson(c, n); if (o != null) latest.put(n.replace(".json", ""), o); }
+        e.put("latest", latest);
+        return e;
     }
 
     static android.content.SharedPreferences p0(Context c) { return c.getSharedPreferences("s", Context.MODE_PRIVATE); }
