@@ -88,7 +88,7 @@ fun App() {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS)
         if (need.isNotEmpty()) perms.launch(need.toTypedArray())
     }
-    val refresh = { dataVersion++ }
+    val refresh: () -> Unit = { dataVersion++ }
     val car = remember(dataVersion, tick / 15) { CarStore.active(ctx) }
     Scaffold(
         bottomBar = {
