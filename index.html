@@ -72,7 +72,7 @@ input[type=number],input[type=text],select{min-height:44px;padding:6px 10px;bord
 </head>
 <body>
 <header>
-  <h1>Figo Health Logger</h1>
+  <h1>Figo Health Logger <small style="font-size:13px;color:var(--mute)">v2.1</small></h1>
   <span id="status" class="pill">Not connected</span>
   <button id="bConnect" class="pri">Connect scanner</button>
   <button id="bDemo">Demo</button>
@@ -92,6 +92,11 @@ input[type=number],input[type=text],select{min-height:44px;padding:6px 10px;bord
     </ol>
     <span class="note">Read-only: this page never clears codes or writes anything to the car. Tap <b>Demo</b> to try it without the car.</span>
   </div>
+  <details class="card" id="trouble"><summary><b>Scanner not in the list?</b></summary>
+    <p class="note">Each button asks Chrome for the scanner in a different way. Try them in order with the engine on and the laptop's Bluetooth off.</p>
+    <div class="row"><button data-m="a">Search 1: standard</button><button data-m="b">Search 2: serial-only filter</button><button data-m="c">Search 3: every port</button><button id="bDiag">Check this phone</button></div>
+    <pre id="diagOut" hidden></pre>
+  </details>
   <div id="nosupport" class="banner bad" hidden>This browser can't talk to Bluetooth scanners. Use Chrome (Android or Windows) or Edge on Windows. On Android, open this page from its web link (https://…), not from the file manager.</div>
   <div id="bgwarn" class="banner bad" hidden>The page was in the background, so logging paused from <span id="bgFrom"></span> for <span id="bgFor"></span>. Keep this page on screen while driving.</div>
   <div class="cluster">
@@ -144,7 +149,7 @@ input[type=number],input[type=text],select{min-height:44px;padding:6px 10px;bord
 <script>
 {
 /* ================= helpers ================= */
-const VERSION='2.0';
+const VERSION='2.1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v,d=0)=>v==null||isNaN(v)?'–':Number(v).toFixed(d);
@@ -181,9 +186,9 @@ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catc
 
 /* ================= links ================= */
 class SerialLink{
-  constructor(port){this.port=port||null}
+  constructor(port,mode){this.port=port||null;this.mode=mode}
   async open(){
-    if(!this.port)this.port=await navigator.serial.requestPort(/Android/i.test(navigator.userAgent)?{filters:[{bluetoothServiceClassId:SPP}],allowedBluetoothServiceClassIds:[SPP]}:{allowedBluetoothServiceClassIds:[SPP]});
+    if(!this.port){const m=this.mode||'a';const opts=m==='b'?{filters:[{bluetoothServiceClassId:SPP}],allowedBluetoothServiceClassIds:[SPP]}:m==='c'?undefined:{allowedBluetoothServiceClassIds:[SPP]};log('..','picker mode '+m+' '+JSON.stringify(opts||{}));this.port=await navigator.serial.requestPort(opts)}
     await this.port.open({baudRate:38400});
     this.writer=this.port.writable.getWriter();this.reader=this.port.readable.getReader();
     this.buf='';this.res=null;this.alive=true;this.loop();
@@ -479,10 +484,11 @@ $('fImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const
 /* ================= connect, reconnect, background ================= */
 function setStatus(t,cls=''){$('status').textContent=t;$('status').className='pill '+cls}
 function banner(t){$('intro').innerHTML=`<b>Heads up</b><p style="margin:6px 0 0">${esc(t)}</p>`;$('intro').hidden=false}
+let pickMode='a';
 async function makeLink(kind,silent){
   if(kind==='demo')return new DemoLink();
   if(silent){const ports=await navigator.serial.getPorts();if(!ports.length)return null;return new SerialLink(ports[ports.length-1])}
-  return new SerialLink()}
+  return new SerialLink(null,pickMode)}
 async function start(kind,silent){
   if(link&&link.alive)return;
   try{const l=await makeLink(kind,silent);if(!l)return;link=l;linkKind=kind;await link.open()}
@@ -502,7 +508,12 @@ setInterval(async()=>{
 },5000);
 async function stop(){stopRequested=true;running=false;await q;await endTrip('disconnected by user');if(link){await link.close();link=null}lostAt=null;setButtons(false);if(wakeLock){try{await wakeLock.release()}catch(e){}wakeLock=null}setStatus('Not connected');stopRequested=false}
 function setButtons(on,retrying){$('bStop').disabled=!on&&!retrying;$('bConnect').disabled=on;$('bDemo').disabled=on||retrying;$('bHealth').disabled=!on}
-$('bConnect').onclick=()=>{lostAt=null;start('serial')};$('bDemo').onclick=()=>start('demo');$('bStop').onclick=()=>stop();
+$('trouble').addEventListener('click',e=>{const m=e.target.dataset.m;if(!m)return;pickMode=m;lostAt=null;start('serial')});
+$('bDiag').onclick=async()=>{const o=[];o.push('Browser: '+navigator.userAgent);o.push('Web Serial available: '+('serial' in navigator));o.push('Secure page (https): '+window.isSecureContext);
+  try{const ps=await navigator.serial.getPorts();o.push('Ports already allowed: '+ps.length);ps.forEach((p,i)=>{try{o.push('  '+i+': '+JSON.stringify(p.getInfo()))}catch(e){}})}catch(e){o.push('getPorts error: '+e.message)}
+  try{if(navigator.permissions){const r=await navigator.permissions.query({name:'bluetooth'}).catch(()=>null);if(r)o.push('Bluetooth permission: '+r.state)}}catch(e){}
+  o.push('Last picker modes tried: see Scanner log');$('diagOut').textContent=o.join('\n');$('diagOut').hidden=false;log('..',o.join(' | '))};
+$('bConnect').onclick=()=>{pickMode='a';lostAt=null;start('serial')};$('bDemo').onclick=()=>start('demo');$('bStop').onclick=()=>stop();
 let hiddenAt=null;
 document.addEventListener('visibilitychange',async()=>{
   if(document.visibilityState==='hidden'){hiddenAt=Date.now();evt('page','went to background')}
