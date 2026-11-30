@@ -86,11 +86,16 @@ final class Store {
     /** Same shape as the web page's export, so one analysis works for both. */
     static String exportAll(Context c) throws Exception {
         JSONObject e = new JSONObject();
-        e.put("format", "figo-health-logger");
+        e.put("format", "carpulse-export");
         e.put("version", LoggerService.VERSION);
         e.put("exported", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(new Date()));
-        e.put("car", "2014 Ford Figo 1.2 petrol");
-        android.content.SharedPreferences p = c.getSharedPreferences("s", Context.MODE_PRIVATE);
+        e.put("car", p0(c).getString("carName", "My car"));
+        android.content.SharedPreferences p = p0(c);
+        e.put("cars", readArr(c, "cars.json"));
+        JSONObject fills = new JSONObject();
+        File[] fs = c.getFilesDir().listFiles((d, n) -> n.startsWith("fills_") && n.endsWith(".json"));
+        if (fs != null) for (File f : fs) fills.put(f.getName().substring(6, f.getName().length() - 5), readArr(c, f.getName()));
+        e.put("fills", fills);
         e.put("odometer_km", p.getString("odo", ""));
         JSONObject s = new JSONObject();
         s.put("price", p.getString("price", "103")); s.put("disp", p.getString("disp", "1.2")); s.put("cal", p.getString("cal", "1.0"));
@@ -101,13 +106,19 @@ final class Store {
         JSONArray trips = new JSONArray();
         for (File f : tripFiles(c)) { JSONObject t = read(f); if (t != null) trips.put(t); }
         e.put("trips", trips);
-        String name = "figo-health-" + stamp() + ".json";
+        String name = "carpulse-export-" + stamp() + ".json";
         writeDownload(c, name, "application/json", e.toString());
         return name + " (" + trips.length() + " trips)";
     }
 
+    static android.content.SharedPreferences p0(Context c) { return c.getSharedPreferences("s", Context.MODE_PRIVATE); }
+
+    static JSONArray readArr(Context c, String name) {
+        try { return new JSONArray(new String(Files.readAllBytes(new File(c.getFilesDir(), name).toPath()), StandardCharsets.UTF_8)); } catch (Exception e) { return new JSONArray(); }
+    }
+
     static String exportLog(Context c) throws Exception {
-        String name = "figo-scanner-log-" + stamp() + ".txt";
+        String name = "carpulse-scanner-log-" + stamp() + ".txt";
         writeDownload(c, name, "text/plain", LoggerService.logText());
         return name;
     }

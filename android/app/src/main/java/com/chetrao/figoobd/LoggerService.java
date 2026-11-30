@@ -36,7 +36,7 @@ import java.util.TreeSet;
  * records trips, runs health checks, and saves everything to app storage. Read-only towards the car.
  */
 public class LoggerService extends Service {
-    static final String VERSION = "app-2";
+    static final String VERSION = "carpulse-0.3";
     static final String CHANNEL = "logger";
     static volatile LoggerService instance;
     static volatile String status = "Stopped";
@@ -49,6 +49,7 @@ public class LoggerService extends Service {
     static volatile boolean acCancel = false;
     static volatile String acText = "";
     static volatile JSONObject lastMetrics = null;
+    static final java.util.concurrent.ConcurrentHashMap<String, Double> liveMap = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ArrayDeque<String> LOG = new ArrayDeque<>();
 
     static void log(String dir, String t) {
@@ -112,7 +113,7 @@ public class LoggerService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("Figo Health Logger")
+                .setContentTitle("CarPulse")
                 .setContentText(text)
                 .setOngoing(true)
                 .setContentIntent(pi)
@@ -139,7 +140,7 @@ public class LoggerService extends Service {
             return START_NOT_STICKY;
         }
         if (wakeLock == null) {
-            wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "figo:logger");
+            wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "carpulse:logger");
             wakeLock.acquire();
         }
         if (worker == null || !worker.isAlive()) {
@@ -158,6 +159,7 @@ public class LoggerService extends Service {
         endTrip("logging stopped");
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         status = "Stopped";
+        liveMap.clear();
         instance = null;
         super.onDestroy();
     }
@@ -170,7 +172,7 @@ public class LoggerService extends Service {
                 if (elm == null || !elm.isOpen()) {
                     carReady = false;
                     String addr = prefs.getString("addr", null);
-                    if (addr == null) { setStatus("Pick your scanner in the app"); sleep(5000); continue; }
+                    if (addr == null || addr.isEmpty()) { setStatus("Pick your adapter in Garage"); sleep(5000); continue; }
                     BluetoothAdapter ad = getSystemService(BluetoothManager.class).getAdapter();
                     if (ad == null || !ad.isEnabled()) { setStatus("Bluetooth is off"); checkLost(); sleep(10000); continue; }
                     BluetoothDevice d = ad.getRemoteDevice(addr);
@@ -334,7 +336,9 @@ public class LoggerService extends Service {
         }
         if (maf == null) return 0;
         if (numOr("0D", 0) > 15 && numOr("11", 20) < 12 && rpm > 1400 && numOr("0B", 50) < 25) return 0.05;
-        return maf * 3600 / (14.7 * 745) * cal;
+        String ft = prefs.getString("fuel", "Petrol");
+        double afr = "Diesel".equals(ft) ? 14.5 : 14.7, dens = "Diesel".equals(ft) ? 832 : 745;
+        return maf * 3600 / (afr * dens) * cal;
     }
 
     private double prefD(String k, double def) {
@@ -370,7 +374,9 @@ public class LoggerService extends Service {
             trip.put("v", VERSION);
             trip.put("source", "android-app");
             trip.put("start", tripStart);
-            trip.put("car", "2014 Ford Figo 1.2 petrol");
+            trip.put("car", prefs.getString("carName", "My car"));
+            trip.put("carId", prefs.getString("carId", ""));
+            trip.put("fuelType", prefs.getString("fuel", "Petrol"));
             trip.put("odo", prefs.getString("odo", ""));
             trip.put("price", prefD("price", 103));
             trip.put("proto", proto);
@@ -750,6 +756,10 @@ public class LoggerService extends Service {
 
     // ---------------------------------------------------------------- UI text
     private void renderLive(double lph) {
+        for (Map.Entry<String, Object> e : V.entrySet()) { if (e.getValue() instanceof Double) liveMap.put(e.getKey(), (Double) e.getValue()); else liveMap.remove(e.getKey()); }
+        if (volt != null) liveMap.put("volt", volt);
+        liveMap.put("lph", lph);
+        if (trip != null) { liveMap.put("tripKm", dist); liveMap.put("tripL", fuel); liveMap.put("tripS", (System.currentTimeMillis() - tripStart) / 1000.0); liveMap.put("tripIdleS", idle); } else { liveMap.remove("tripKm"); liveMap.remove("tripS"); }
         StringBuilder sb = new StringBuilder();
         String[] order = {"0C", "0D", "05", "07", "06", "0B", "10", "11", "04", "0F", "0E", "14", "15", "03"};
         for (String p : order) {

@@ -55,7 +55,7 @@ final class HealthBoard {
         // 3. Engine computer lab tests
         JSONObject m6 = h == null ? null : h.optJSONObject("mode06");
         JSONArray tests = m6 == null ? null : m6.optJSONArray("tests");
-        if (tests == null || tests.length() == 0) rows.add(new Row("Catalyst & O2 sensor lab tests", "none", "Not available yet.", "The engine computer's own measured results against Ford's limits."));
+        if (tests == null || tests.length() == 0) rows.add(new Row("Catalyst & O2 sensor lab tests", "none", "Not available yet.", "The engine computer's own measured results against the manufacturer's limits."));
         else {
             int fail = 0; StringBuilder b = new StringBuilder();
             for (int i = 0; i < tests.length(); i++) {
@@ -63,7 +63,7 @@ final class HealthBoard {
                 if (!t.optBoolean("pass", true)) fail++;
                 if (t.has("val")) b.append(b.length() > 0 ? "; " : "").append(t.optString("name")).append(String.format(Locale.US, " %d (limit %d–%d)", t.optInt("val"), t.optInt("min"), t.optInt("max")));
             }
-            rows.add(new Row("Catalyst & O2 sensor lab tests", fail == 0 ? "ok" : "bad", (fail == 0 ? "All within limits. " : fail + " outside limits. ") + b, "The engine computer's own measured results against Ford's limits. Misfire counts per cylinder are not reported by this Figo."));
+            rows.add(new Row("Catalyst & O2 sensor lab tests", fail == 0 ? "ok" : "bad", (fail == 0 ? "All within limits. " : fail + " outside limits. ") + b, "The engine computer's own measured results against the manufacturer's limits. Not every car reports misfire counts per cylinder."));
         }
         // 4. Fuel trim idle / cruise
         double it = mean(m, "idleTrim"), ct = mean(m, "cruiseTrim");
