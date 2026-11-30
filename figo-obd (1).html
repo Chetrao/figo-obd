@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Figo Health Logger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, practical instrument read-out; plain words over jargon
+   IDEA: a car's instrument cluster: big needles first, warning lamps, then the logbook
+   PICTURE: two large arc gauges (rpm, speed) on a graphite panel
+   COLOUR and TYPE: graphite/white grounds, signal orange for rpm, teal for speed, red only for faults; Barlow
+   LAYOUT: status bar, tabs, gauges, reading tiles, trip strip; stacks to one column on phones */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5f6,#101316);--panel:light-dark(#ffffff,#1a1f24);--ink:light-dark(#14181c,#eef1f3);
+--mute:light-dark(#5c6670,#9aa5ae);--line:light-dark(#dde1e5,#2a3138);
+--rpm:#f0581f;--spd:#0f8b8d;--ok:light-dark(#1d7f45,#4cc27d);--bad:#d63a2f;--warn:light-dark(#a86400,#f2a93b);
+--cluster:#161b20;--clink:#eef1f3}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.num{font-family:"Barlow Semi Condensed",Barlow,sans-serif;font-variant-numeric:tabular-nums}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px max(4vw,14px);background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:20px;margin:0 auto 0 0;font-weight:600}
+.pill{font-size:14px;padding:4px 12px;border-radius:99px;background:var(--line);white-space:nowrap}
+.pill.live{background:var(--ok);color:#fff}.pill.busy{background:var(--warn);color:#fff}.pill.err{background:var(--bad);color:#fff}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--spd);border-color:var(--spd);color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--rpm);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px max(4vw,14px);background:var(--panel);border-bottom:1px solid var(--line)}
+nav button{border:0;background:none;flex:none;color:var(--mute)}nav button.on{color:var(--ink);background:var(--line)}
+main{max-width:1240px;margin:0 auto;padding:18px max(4vw,14px) 60px}
+section{display:none}section.on{display:block}
+h2{font-size:24px;margin:8px 0 12px;line-height:1.1}h3{font-size:18px;margin:22px 0 8px}
+.cluster{background:var(--cluster);color:var(--clink);border-radius:18px;padding:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gauge{position:relative;aspect-ratio:1.35}.gauge svg{position:absolute;inset:0;width:100%;height:100%}
+.gauge .v{position:absolute;left:0;right:0;top:44%;text-align:center;font-size:clamp(34px,7vw,64px);font-weight:700;line-height:1}
+.gauge .u{position:absolute;left:0;right:0;top:72%;text-align:center;font-size:14px;color:#9aa5ae}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:14px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;position:relative}
+.tile .k{font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:6px}
+.tile .k i{font-style:normal;cursor:help;border:1px solid var(--line);border-radius:50%;width:18px;height:18px;display:inline-grid;place-items:center;font-size:11px;flex:none}
+.tile .val{font-size:28px;font-weight:700;line-height:1.15;white-space:nowrap}.tile .val small{font-size:14px;font-weight:500;color:var(--mute);margin-left:3px}
+.tile .rng{font-size:13px;color:var(--mute)}
+.tile.warn .val{color:var(--warn)}.tile.bad .val{color:var(--bad)}
+.tile .tip{display:none;position:absolute;z-index:3;left:8px;right:8px;top:100%;background:var(--ink);color:var(--bg);padding:8px 10px;border-radius:8px;font-size:13px}
+.tile.show .tip{display:block}
+.strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+.strip div b{display:block;font-size:24px;line-height:1.1}.strip div span{font-size:13px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.note{color:var(--mute);font-size:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:10px 0}
+.lamp{display:flex;gap:12px;align-items:center;font-size:18px;font-weight:600}
+.dot{width:16px;height:16px;border-radius:50%;flex:none;background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}.dot.off{background:var(--line)}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}td.r,th.r{text-align:right;white-space:nowrap}
+.code{font-weight:700;font-family:"Barlow Semi Condensed",sans-serif;font-size:18px;white-space:nowrap}
+.trip{cursor:pointer}.trip:hover{background:var(--line)}
+.fig{position:relative;height:200px;margin:6px 0 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-all}
+label.f{display:grid;gap:4px;margin:10px 0;max-width:420px}label.f span{font-size:14px;color:var(--mute)}
+input[type=number],input[type=text],select{min-height:44px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.steps{padding-left:22px}.steps li{margin:6px 0}
+.banner{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--spd);border-radius:12px;padding:12px 16px;margin-bottom:14px}
+.banner.bad{border-left-color:var(--bad)}
+.stack td.r{text-align:right}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}.cluster{padding:10px}}
+@media(prefers-reduced-motion:no-preference){.needle{transition:stroke-dashoffset .35s ease-out}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Figo Health Logger</h1>
+  <span id="status" class="pill">Not connected</span>
+  <button id="bConnect" class="pri">Connect scanner</button>
+  <button id="bDemo">Demo</button>
+  <button id="bStop" disabled>Disconnect</button>
+</header>
+<nav id="tabs">
+  <button data-t="live" class="on">Logging</button><button data-t="health">Health check</button><button data-t="trips">Trips &amp; export</button><button data-t="car">My car</button><button data-t="log">Scanner log</button><button data-t="settings">Settings</button>
+</nav>
+<main>
+<section id="live" class="on">
+  <div id="intro" class="banner">
+    <b>Every drive</b>
+    <ol class="steps">
+      <li>Start the engine. Open this page in <b>Chrome</b> and tap <b>Connect scanner</b> (after the first time it reconnects by itself).</li>
+      <li>Keep this page <b>on screen</b>. Start Maps navigation first, then come back here: Maps keeps guiding by voice and in a small window. Spotify can play in the background.</li>
+      <li>Drive. Everything is saved every 15 seconds. When you park and walk away the trip closes by itself.</li>
+    </ol>
+    <span class="note">Read-only: this page never clears codes or writes anything to the car. Tap <b>Demo</b> to try it without the car.</span>
+  </div>
+  <div id="nosupport" class="banner bad" hidden>This browser can't talk to Bluetooth scanners. Use Chrome (Android or Windows) or Edge on Windows. If you opened a downloaded file on Android and see this, the page needs to be opened from a web link instead.</div>
+  <div id="bgwarn" class="banner bad" hidden>The page was in the background, so logging paused from <span id="bgFrom"></span> for <span id="bgFor"></span>. Keep this page on screen while driving.</div>
+  <div class="cluster">
+    <div class="gauge" id="gRpm"></div>
+    <div class="gauge" id="gSpd"></div>
+  </div>
+  <div class="strip" id="collect"></div>
+  <div class="strip" id="tripStrip"></div>
+  <div class="row"><button id="bEndTrip" disabled>End trip now</button><span class="note">A trip starts when the engine runs and closes after 60 s with the engine off, or 3 min without the scanner.</span></div>
+  <div class="tiles" id="tiles"></div>
+</section>
+
+<section id="health">
+  <h2>Health check</h2>
+  <div class="row"><button id="bHealth" class="pri" disabled>Run health check now</button><span class="note" id="healthWhen">Runs automatically at the start of each trip and again once the engine is fully warm.</span></div>
+  <div id="healthOut"><p class="note">Connect, or open a trip to see its last health check.</p></div>
+</section>
+
+<section id="trips">
+  <h2>Trips &amp; export</h2>
+  <div class="row"><button id="bExportAll" class="pri">Export all trips for Claude (.json)</button><button id="bImport" type="button">Restore a backup</button><input type="file" id="fImport" accept=".json" hidden></div>
+  <p class="note">Everything is stored in this browser. The export file is also your backup: upload it to Claude for a health review. Clearing Chrome's data deletes the trips.</p>
+  <div id="tripList"></div>
+  <div id="tripDetail"></div>
+</section>
+
+<section id="car">
+  <h2>My car</h2>
+  <div id="carOut"><p class="note">Filled in by the first health check.</p></div>
+</section>
+
+<section id="log">
+  <h2>Scanner log</h2>
+  <p class="note">The raw conversation with the scanner, for troubleshooting. Errors and disconnects are also saved inside each trip.</p>
+  <div class="row"><button id="bCopyLog">Copy log</button><button id="bSaveLog">Save as .txt</button><button id="bClearLog">Clear</button></div>
+  <pre id="logOut"></pre>
+</section>
+
+<section id="settings">
+  <h2>Settings</h2>
+  <label class="f"><span>Petrol price (₹ per litre)</span><input type="number" id="sPrice" step="0.01" min="0"></label>
+  <label class="f"><span>Engine size (litres). Figo 1.2 petrol is 1.2</span><input type="number" id="sDisp" step="0.1" min="0.6" max="5"></label>
+  <label class="f"><span>Fuel calibration factor (1.00 = no change). After a fill: litres actually filled ÷ litres this page showed.</span><input type="number" id="sCal" step="0.01" min="0.5" max="2"></label>
+  <label class="f"><span>Odometer at last check (km), optional, saved with each export</span><input type="number" id="sOdo" step="1" min="0"></label>
+  <label class="f"><span>Keep the screen awake while connected</span><select id="sWake"><option value="1">Yes</option><option value="0">No</option></select></label>
+  <p class="note">Settings are saved in this browser.</p>
+</section>
+</main>
+
+<script>
+{
+/* ================= helpers ================= */
+const VERSION='2.0';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(v,d=0)=>v==null||isNaN(v)?'–':Number(v).toFixed(d);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const hhmm=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}h ${m}m`:`${m}m ${String(x).padStart(2,'0')}s`};
+const hex2=n=>n.toString(16).toUpperCase().padStart(2,'0');
+const SPP='00001101-0000-1000-8000-00805f9b34fb';
+
+/* ================= settings ================= */
+const DEF={price:103,disp:1.2,cal:1,wake:'1',odo:''};
+let S={...DEF};
+try{S={...DEF,...JSON.parse(localStorage.getItem('figoSettings')||'{}')}}catch(e){}
+const saveS=()=>{try{localStorage.setItem('figoSettings',JSON.stringify(S))}catch(e){}};
+[['sPrice','price'],['sDisp','disp'],['sCal','cal'],['sWake','wake'],['sOdo','odo']].forEach(([id,k])=>{const el=$(id);el.value=S[k];el.addEventListener('change',()=>{S[k]=el.type==='number'&&k!=='odo'?parseFloat(el.value)||DEF[k]:el.value;saveS();renderTrips()})});
+
+/* ================= raw log ================= */
+const logLines=[];
+function log(dir,txt){logLines.push(`${new Date().toLocaleTimeString()} ${dir} ${String(txt).replace(/\r/g,'\\r').replace(/\n/g,'\\n')}`);if(logLines.length>800)logLines.splice(0,logLines.length-800);if($('log').classList.contains('on'))$('logOut').textContent=logLines.join('\n')}
+$('bCopyLog').onclick=async()=>{try{await navigator.clipboard.writeText(logLines.join('\n'));$('bCopyLog').textContent='Copied'}catch(e){$('bCopyLog').textContent='Copy failed'}setTimeout(()=>$('bCopyLog').textContent='Copy log',1500)};
+$('bSaveLog').onclick=()=>download('obd-log.txt',logLines.join('\n'),'text/plain');
+$('bClearLog').onclick=()=>{logLines.length=0;$('logOut').textContent=''};
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+
+/* ================= tabs ================= */
+$('tabs').addEventListener('click',e=>{const t=e.target.dataset.t;if(!t)return;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('on',s.id===t));if(t==='log')$('logOut').textContent=logLines.join('\n');if(t==='trips')renderTrips()});
+
+/* ================= storage ================= */
+let idb=null;const memTrips=new Map();
+function openDB(){return new Promise(res=>{try{const r=indexedDB.open('figo-obd',1);r.onupgradeneeded=()=>r.result.createObjectStore('trips',{keyPath:'id'});r.onsuccess=()=>{idb=r.result;res()};r.onerror=()=>res()}catch(e){res()}})}
+function dbPut(t){memTrips.set(t.id,t);if(!idb)return Promise.resolve();return new Promise(r=>{try{const tx=idb.transaction('trips','readwrite');tx.objectStore('trips').put(t);tx.oncomplete=r;tx.onerror=r}catch(e){r()}})}
+function dbAll(){if(!idb)return Promise.resolve([...memTrips.values()]);return new Promise(r=>{try{const q=idb.transaction('trips').objectStore('trips').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>r([...memTrips.values()])}catch(e){r([...memTrips.values()])}})}
+function dbDel(id){memTrips.delete(id);if(!idb)return Promise.resolve();return new Promise(r=>{try{const tx=idb.transaction('trips','readwrite');tx.objectStore('trips').delete(id);tx.oncomplete=r;tx.onerror=r}catch(e){r()}})}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+
+/* ================= links ================= */
+class SerialLink{
+  constructor(port){this.port=port||null}
+  async open(){
+    if(!this.port)this.port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]});
+    await this.port.open({baudRate:38400});
+    this.writer=this.port.writable.getWriter();this.reader=this.port.readable.getReader();
+    this.buf='';this.res=null;this.alive=true;this.loop();
+  }
+  async loop(){const dec=new TextDecoder();try{while(true){const{value,done}=await this.reader.read();if(done)break;this.buf+=dec.decode(value,{stream:true});this.check()}}catch(e){log('!!','read error: '+e.message)}const was=this.alive;this.alive=false;if(was&&this.onclose)this.onclose()}
+  check(){const i=this.buf.indexOf('>');if(i<0||!this.res)return;const t=this.buf.slice(0,i);this.buf=this.buf.slice(i+1);const r=this.res;this.res=null;clearTimeout(this.to);r(t)}
+  send(cmd,timeout){return new Promise(async resolve=>{this.buf='';this.res=resolve;this.to=setTimeout(()=>{this.res=null;resolve('TIMEOUT')},timeout);try{await this.writer.write(new TextEncoder().encode(cmd+'\r'))}catch(e){clearTimeout(this.to);this.res=null;resolve('WRITE ERROR')}})}
+  async close(){this.alive=false;try{await this.reader.cancel()}catch(e){}try{this.reader.releaseLock()}catch(e){}try{this.writer.releaseLock()}catch(e){}try{await this.port.close()}catch(e){}}
+}
+class DemoLink{
+  /* a pretend ELM327 on a pretend Figo (simulated values, including a mildly lean fuel trim) */
+  async open(){this.t0=window.__demoT0||(window.__demoT0=Date.now());this.alive=true;
+    this.sup=['01','03','04','05','06','07','0B','0C','0D','0E','0F','11','13','14','15','1C','20','21','30','31','40','41','4D','4E'];
+    this.mids=['01','02','20','21','40','60','80','A0','A1','A2','A3','A4','A5']}
+  st(){const t=(Date.now()-this.t0)/1000,c=t%150;let v;
+    if(c<12)v=0;else if(c<24)v=(c-12)*3.6;else if(c<55)v=43+Math.sin(c/4)*4;else if(c<65)v=43+(c-55)*1.9;else if(c<95)v=62+Math.sin(c/5)*3;else if(c<108)v=62-(c-95)*4.4;else if(c<118)v=5+Math.max(0,(c-108))*2;else if(c<138)v=25+Math.sin(c/3)*5;else v=Math.max(0,25-(c-138)*4);
+    v=Math.max(0,v);const acc=(c>=12&&c<24)||(c>=55&&c<65);const r=v<1?860+Math.sin(t*3)*15:v<16?v*115:v<30?v*68:v<46?v*46:v<62?v*36:v*29;
+    const thr=v<1?7.5:acc?38+Math.random()*8:13+Math.random()*4,load=v<1?22:acc?62:34;
+    return{t,v,r:Math.max(760,r),thr,load,ct:Math.min(91,62+t*0.5),o2:0.45+0.38*Math.sin(t*6.3)}}
+  hx(n,b=1){return Math.max(0,Math.min(b==1?255:65535,Math.round(n))).toString(16).toUpperCase().padStart(b*2,'0')}
+  bitmap(list,base){let bits=0n;for(let i=1;i<=32;i++)if(list.includes(hex2(base+i)))bits|=1n<<BigInt(32-i);return bits.toString(16).toUpperCase().padStart(8,'0')}
+  async send(cmd){await sleep(20+Math.random()*20);if(!this.alive)return'';const c=cmd.toUpperCase().replace(/\s/g,''),s=this.st();let o;
+    if(c==='ATZ'||c==='ATI')o='ELM327 v1.5';else if(c==='ATRV')o=(s.r>0?13.4:12.5).toFixed(1)+'V';else if(c==='ATDPN')o='A6';else if(c==='ATDP')o='AUTO, ISO 15765-4 (CAN 11/500)';else if(c.startsWith('AT'))o='OK';
+    else if(/^01(00|20|40)$/.test(c))o='41'+c.slice(2)+this.bitmap(this.sup,parseInt(c.slice(2),16));
+    else if(/^06(00|20|40|60|80|A0)$/.test(c))o='46'+c.slice(2)+this.bitmap(this.mids,parseInt(c.slice(2),16));
+    else if(c==='0601')o='4601012400000000FFFF01022400000000FFFF';
+    else if(c==='0602')o='4602012400000000FFFF';
+    else if(c==='0621')o='46218410009E00001000';
+    else if(c==='06A1')o='46A10B2400000000FFFF';
+    else if(/^06A[2-5]$/.test(c)){const m=c.slice(2),n=m==='A3'?7:0;o='014\r0:46'+m+'0B24'+this.hx(n,2)+'\r1:0000FFFF'+m+'0C24\r2:'+this.hx(n?2:0,2)+'0000FFFF'}
+    else if(c==='0101')o='41010007E100';else if(c==='0141')o='41410007E100';else if(c==='03')o='4300';else if(c==='07')o='4700';else if(c==='0A')o='4A00';else if(c==='020200')o='4202000000';
+    else if(c==='0902')o='014\r0:4902014D414A\r1:41585847414B45\r2:44353531323334';
+    else if(c==='0904')o='013\r0:49040144464C33\r1:2D31324B3533302D\r2:41470000000000';
+    else if(c==='0906')o='490601A1B2C3D4';else if(c==='0908')o='02B\r0:4908141F401F40\r1:00A000C8';
+    else if(c==='090A')o='NO DATA';
+    else if(c.startsWith('01')){const p=c.slice(2,4),m={'03':'0200','04':this.hx(s.load*2.55),'05':this.hx(s.ct+40),'06':this.hx(128+Math.sin(s.t)*4),'07':this.hx(152),'0B':this.hx(s.v<1?31:30+s.load*0.7),'0C':this.hx(s.r*4,2),'0D':this.hx(s.v),'0E':this.hx((3+s.v/8)*2+128),'0F':this.hx(38+40),'11':this.hx(s.thr*2.55),'13':'03','14':this.hx(s.o2*200)+'84','15':this.hx(70)+'FF','1C':'06','21':'0000','30':'FF','31':this.hx(8140,2),'4D':'0000','4E':this.hx(9100,2)};o=m[p]!=null?'41'+p+m[p]:'NO DATA'}
+    else o='?';log('<-',o);return o+'\r\r'}
+  async close(){this.alive=false}
+}
+
+/* ================= ELM327 protocol ================= */
+let link=null,linkKind=null,isCan=true,supported=new Set(),q=Promise.resolve(),proto='',elmId='';
+function cmd(c,timeout=4000){const p=q.then(async()=>{if(!link||!link.alive)return'NO LINK';log('->',c);const r=await link.send(c,timeout);if(!(link instanceof DemoLink))log('<-',r.trim());if(/TIMEOUT|STOPPED|CAN ERROR|BUFFER FULL|WRITE ERROR/.test(r))evt('scanner',c+' → '+r.trim().slice(0,40));return r});q=p.catch(()=>{});return p}
+function lines(r){return r.replace(/\r/g,'\n').split('\n').map(s=>s.trim()).filter(s=>s&&!/^SEARCHING/i.test(s)&&!/^BUS INIT/i.test(s))}
+function joinHex(r){return lines(r).filter(l=>!/^[0-9A-F]{3}$/i.test(l.replace(/\s/g,''))).map(l=>l.replace(/^[0-9A-F]\s*:/i,'').replace(/\s/g,'')).join('').toUpperCase()}
+function bad(r){return /NO DATA|UNABLE|ERROR|STOPPED|TIMEOUT|NO LINK|\?|CAN ERROR|BUFFER FULL/i.test(r)}
+function bytesFor(r,prefix,n){if(bad(r)&&!joinHex(r).includes(prefix))return null;const h=joinHex(r),i=h.indexOf(prefix);if(i<0)return null;const out=[];for(let k=0;k<n;k++){const b=parseInt(h.substr(i+prefix.length+k*2,2),16);if(isNaN(b))return out.length?out:null;out.push(b)}return out}
+function rawAfter(r,prefix){const h=joinHex(r),i=h.indexOf(prefix);return i<0?null:h.slice(i+prefix.length)}
+
+const u16=b=>256*b[0]+b[1];
+const PIDS={
+ '0C':{n:'Engine speed',u:'rpm',b:2,f:b=>u16(b)/4,d:0,h:'Warm idle on a Figo is usually about 750–850 rpm.'},
+ '0D':{n:'Road speed',u:'km/h',b:1,f:b=>b[0],d:0,h:'Speed as the engine computer sees it.'},
+ '05':{n:'Coolant temp',u:'°C',b:1,f:b=>b[0]-40,d:0,h:'Fully warm: 85–100 °C. If it never gets past ~80 °C after 15 min driving, suspect the thermostat.',warn:v=>v>104?'bad':v>100?'warn':''},
+ '03':{n:'Fuel system',u:'',b:2,f:b=>b[0],d:0,h:'Closed loop = the engine is using the O2 sensor to fine-tune fuel (normal when warm). Open loop is normal when cold or at full throttle.',txt:v=>({1:'Open loop (cold)',2:'Closed loop',4:'Open loop (load/decel)',8:'Open loop (fault)',16:'Closed loop (sensor fault)'}[v]||'Code '+v)},
+ '06':{n:'Short-term fuel trim',u:'%',b:1,f:b=>(b[0]-128)*100/128,d:1,h:'Quick fuel correction. Swinging within ±10% is normal.',warn:v=>Math.abs(v)>20?'warn':''},
+ '07':{n:'Long-term fuel trim',u:'%',b:1,f:b=>(b[0]-128)*100/128,d:1,h:'Learned fuel correction. Within ±10% is healthy; beyond +15% means the engine is running lean (vacuum leak, injectors or fuel pressure).',warn:v=>Math.abs(v)>15?'warn':''},
+ '08':{n:'Short-term trim bank 2',u:'%',b:1,f:b=>(b[0]-128)*100/128,d:1,h:''},
+ '09':{n:'Long-term trim bank 2',u:'%',b:1,f:b=>(b[0]-128)*100/128,d:1,h:''},
+ '0A':{n:'Fuel pressure',u:'kPa',b:1,f:b=>b[0]*3,d:0,h:'Fuel pressure (gauge).'},
+ '0B':{n:'Intake pressure',u:'kPa',b:1,f:b=>b[0],d:0,h:'Manifold vacuum. Healthy warm idle about 25–40 kPa; near outside pressure at full throttle.'},
+ '0E':{n:'Spark advance',u:'°',b:1,f:b=>b[0]/2-64,d:1,h:'Ignition timing. Low at idle is normal on Fords; sudden drops under load can mean knock.'},
+ '0F':{n:'Intake air temp',u:'°C',b:1,f:b=>b[0]-40,d:0,h:'Usually 5–25 °C above outside air.'},
+ '10':{n:'Airflow',u:'g/s',b:2,f:b=>u16(b)/100,d:1,h:'Air entering the engine.'},
+ '11':{n:'Throttle',u:'%',b:1,f:b=>b[0]*100/255,d:1,h:'Throttle valve opening. Closed often reads 7–18%, not 0. A creeping closed value over months suggests carbon build-up.'},
+ '14':{n:'Front O2 sensor',u:'V',b:2,f:b=>b[0]/200,d:2,h:'Should flick between about 0.1 and 0.9 V when warm.'},
+ '15':{n:'Rear O2 sensor',u:'V',b:2,f:b=>b[0]/200,d:2,h:'Fairly steady when the catalytic converter is healthy.'},
+ '16':{n:'O2 sensor B1S3',u:'V',b:2,f:b=>b[0]/200,d:2,h:''},'17':{n:'O2 sensor B1S4',u:'V',b:2,f:b=>b[0]/200,d:2,h:''},
+ '1F':{n:'Time since start',u:'s',b:2,f:u16,d:0,h:''},
+ '22':{n:'Fuel rail pressure',u:'kPa',b:2,f:b=>u16(b)*0.079,d:0,h:''},'23':{n:'Fuel rail pressure (gauge)',u:'kPa',b:2,f:b=>u16(b)*10,d:0,h:''},
+ '24':{n:'Wideband O2 λ',u:'λ',b:4,f:b=>u16(b)*2/65536,d:3,h:'1.000 = perfect mixture.'},
+ '2C':{n:'Commanded EGR',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},'2D':{n:'EGR error',u:'%',b:1,f:b=>(b[0]-128)*100/128,d:0,h:''},
+ '2E':{n:'Evap purge',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:'How much fuel vapour is being drawn from the charcoal canister.'},
+ '2F':{n:'Fuel level',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},
+ '32':{n:'Evap vapour pressure',u:'Pa',b:2,f:b=>{const v=u16(b);return(v>32767?v-65536:v)/4},d:0,h:''},
+ '33':{n:'Air pressure',u:'kPa',b:1,f:b=>b[0],d:0,h:'About 91 kPa in Bangalore.'},
+ '3C':{n:'Catalyst temp',u:'°C',b:2,f:b=>u16(b)/10-40,d:0,h:''},
+ '42':{n:'ECU voltage',u:'V',b:2,f:b=>u16(b)/1000,d:2,h:'Engine running: 13.5–14.7 V.'},
+ '43':{n:'Absolute load',u:'%',b:2,f:b=>u16(b)*100/255,d:0,h:''},
+ '44':{n:'Commanded λ',u:'λ',b:2,f:b=>u16(b)*2/65536,d:3,h:'Mixture the engine is aiming for. Above 1 = lean, below 1 = rich.'},
+ '45':{n:'Relative throttle',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},
+ '46':{n:'Outside air temp',u:'°C',b:1,f:b=>b[0]-40,d:0,h:''},
+ '47':{n:'Throttle position B',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},
+ '49':{n:'Accelerator pedal D',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},'4A':{n:'Accelerator pedal E',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},
+ '4C':{n:'Commanded throttle',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},
+ '52':{n:'Ethanol',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},
+ '5A':{n:'Relative pedal',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:''},
+ '5C':{n:'Oil temp',u:'°C',b:1,f:b=>b[0]-40,d:0,h:''},
+ '5E':{n:'Fuel rate',u:'L/h',b:2,f:b=>u16(b)/20,d:2,h:''}
+};
+/* PIDs read once per health check, not every second */
+const ONCE=new Set(['01','02','12','13','1C','1D','1E','21','30','31','41','4D','4E','4F','50','51','65','66','67','68','69']);
+const FAST=['0C','0D','11','04','0B','10','06','5E'];
+PIDS['04']={n:'Engine load',u:'%',b:1,f:b=>b[0]*100/255,d:0,h:'How hard the engine is working. Warm idle is usually 18–30%.'};
+
+async function initElm(){
+  setStatus('Talking to scanner…','busy');
+  await cmd('ATZ',5000);await sleep(400);
+  for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0'])await cmd(c,2000);
+  const r=await cmd('0100',15000);
+  if(!bytesFor(r,'4100',4)){setStatus('Car not answering','err');banner('The scanner is connected but the car did not answer. Start the engine (or turn the ignition ON) and tap Connect again. Details are in the Scanner log tab.');return false}
+  supported=new Set();addSup(bytesFor(r,'4100',4),0);
+  for(const base of [0x20,0x40,0x60,0x80,0xA0,0xC0]){if(!supported.has(hex2(base)))break;const p=hex2(base);const b=bytesFor(await cmd('01'+p),'41'+p,4);if(!b)break;addSup(b,base)}
+  const dp=(await cmd('ATDPN',2000)).replace(/[^0-9A-C]/gi,'').slice(-1).toUpperCase();isCan='6789ABC'.includes(dp);
+  proto=lines(await cmd('ATDP',2000)).join(' ');elmId=lines(await cmd('ATI',2000)).join(' ');
+  return true}
+function addSup(b,base){if(!b)return;for(let i=0;i<32;i++)if(b[i>>3]&(0x80>>(i&7)))supported.add(hex2(base+i+1))}
+function pollable(){return[...supported].filter(p=>!ONCE.has(p)&&!['00','20','40','60','80','A0','C0'].includes(p)).sort()}
+const raw={};
+async function readPid(p){const d=PIDS[p];const r=await cmd('01'+p,2500);if(!d){const h=rawAfter(r,'41'+p);raw[p]=h?h.slice(0,16):null;return raw[p]}
+  const b=bytesFor(r,'41'+p,d.b);if(!b)return null;try{return d.f(b.length<d.b?[...b,0,0,0]:b)}catch(e){return null}}
+
+/* ================= live polling ================= */
+const V={};let running=false,wakeLock=null,slowI=0,stopRequested=false,snapBusy=false;
+async function pollLoop(){
+  running=true;let lastVolt=0;
+  while(running&&link&&link.alive){
+    const t=Date.now(),poll=pollable(),fast=FAST.filter(p=>poll.includes(p)&&!(p==='0B'&&poll.includes('10'))),slow=poll.filter(p=>!fast.includes(p));
+    for(const p of fast){V[p]=await readPid(p);if(!running)return}
+    for(let k=0;k<2&&slow.length;k++){const p=slow[slowI++%slow.length];V[p]=await readPid(p)}
+    if(Date.now()-lastVolt>10000){const m=(await cmd('ATRV',2000)).match(/(\d+\.\d)\s*V/i);if(m)V.volt=parseFloat(m[1]);lastVolt=Date.now()}
+    V.lph=fuelRate();V.ts=Date.now();
+    tripTick();renderLive();autoTasks();
+    const el=Date.now()-t;if(el<300)await sleep(300-el);
+  }
+}
+function fuelRate(){
+  const rpm=V['0C'];if(rpm==null||rpm<300)return 0;
+  if(V['5E']!=null)return V['5E']*S.cal;
+  let maf=V['10'];
+  if(maf==null&&V['0B']!=null){const iat=(V['0F']??30)+273.15;maf=(rpm/120)*(V['0B']*S.disp*0.85/(8.314*iat))*28.97}
+  if(maf==null)return null;
+  if((V['0D']||0)>15&&(V['11']??20)<12&&rpm>1400&&(V['0B']??50)<25)return 0.05;
+  return maf*3600/(14.7*745)*S.cal}
+
+/* ================= trips ================= */
+let trip=null,offSince=null,lastSave=0,lostAt=null;
+function evt(type,msg){if(trip&&trip.events.length<1500)trip.events.push([Math.round((Date.now()-trip.start)/1000),type,msg]);log('**',type+': '+msg)}
+function newTrip(){const cols=['t','volt','lph',...pollable()];
+  return{id:'t'+Date.now(),v:VERSION,start:Date.now(),end:null,car:'2014 Ford Figo 1.2 petrol',odo:S.odo||null,price:S.price,demo:link instanceof DemoLink,
+   proto,elm:elmId,supported:[...supported],cols,samples:[],events:[],snapshots:[],o2tests:[],
+   dist:0,fuel:0,idle:0,idleFuel:0,maxSpd:0,maxRpm:0,maxCoolant:null,moving:0,hardAcc:0,hardBrk:0,warmAt:null,
+   _last:Date.now(),_lastSample:0,_lastEvt:0}}
+function tripTick(){
+  const now=V.ts,rpm=V['0C']??0,spd=V['0D']??0,lph=V.lph||0;
+  if(!trip){if(rpm>300){trip=newTrip();$('bEndTrip').disabled=false;evt('trip','started');snapDue.start=true}else return}
+  const dt=Math.min(15,(now-trip._last)/1000);trip._last=now;
+  if(rpm>300){offSince=null;trip.dist+=spd*dt/3600;trip.fuel+=lph*dt/3600;if(spd<2){trip.idle+=dt;trip.idleFuel+=lph*dt/3600}else trip.moving+=dt;
+    trip.maxSpd=Math.max(trip.maxSpd,spd);trip.maxRpm=Math.max(trip.maxRpm,rpm)}
+  else{offSince=offSince||now;if(now-offSince>60000){endTrip('engine off for 60 s');return}}
+  if(V['05']!=null){trip.maxCoolant=Math.max(trip.maxCoolant??-99,V['05']);if(trip.warmAt==null&&V['05']>=80)trip.warmAt=Math.round((now-trip.start)/1000)}
+  const s=trip.samples,prev=s[s.length-1];
+  if(now-trip._lastSample>=1000){
+    const ts=Math.round((now-trip.start)/1000);
+    if(prev){const ip=trip.cols.indexOf('0D'),dv=(spd-(prev[ip]??spd))/Math.max(1,ts-prev[0]);if(now-trip._lastEvt>4000){if(dv>=9){trip.hardAcc++;trip._lastEvt=now}else if(dv<=-11){trip.hardBrk++;trip._lastEvt=now}}}
+    s.push(trip.cols.map(c=>{const v=c==='t'?ts:V[c];return v==null?null:typeof v==='number'?+v.toFixed(c==='14'||c==='15'||c==='volt'?3:2):v}));trip._lastSample=now}
+  if(now-lastSave>15000){lastSave=now;dbPut(cleanTrip(trip))}
+}
+function cleanTrip(t){const o={...t};delete o._last;delete o._lastSample;delete o._lastEvt;o.end=o.end||Date.now();return o}
+async function endTrip(why){if(!trip)return;evt('trip','ended: '+(why||'by user'));trip.end=Date.now();const t=cleanTrip(trip);trip=null;offSince=null;lostAt=null;$('bEndTrip').disabled=true;
+  if(t.dist>0.05||t.samples.length>30||t.snapshots.length)await dbPut(t);else await dbDel(t.id);renderTrips()}
+$('bEndTrip').onclick=()=>endTrip('by user');
+
+/* ================= automatic checks during a trip ================= */
+const snapDue={start:false};let lastO2=0;
+async function autoTasks(){
+  if(!trip||snapBusy)return;
+  if(snapDue.start){snapDue.start=false;await takeSnapshot('start of trip');return}
+  const warmFor=trip.warmAt!=null?(Date.now()-trip.start)/1000-trip.warmAt:0;
+  if(!trip.snapshots.some(s=>s.label==='engine warm')&&V['05']>=85&&warmFor>300){await takeSnapshot('engine warm');return}
+  if(V['05']>=80&&V['03']===2&&(V['0D']||0)<5&&Date.now()-lastO2>300000&&supported.has('14')){lastO2=Date.now();await o2Test('idle')}
+  else if(V['05']>=80&&(V['0D']||0)>=40&&Date.now()-lastO2>300000&&supported.has('14')){lastO2=Date.now();await o2Test('cruise')}
+}
+async function o2Test(cond){
+  snapBusy=true;evt('test','O2 switching test ('+cond+')');const pts=[];const t0=Date.now();
+  while(Date.now()-t0<8000&&link&&link.alive){const b=bytesFor(await cmd('0114',1500),'4114',2);if(b)pts.push([Date.now()-t0,b[0]/200])}
+  let cross=0;for(let i=1;i<pts.length;i++)if((pts[i-1][1]-0.45)*(pts[i][1]-0.45)<0)cross++;
+  const vs=pts.map(p=>p[1]),res={at:Math.round((Date.now()-trip.start)/1000),cond,n:pts.length,secs:8,crossings:cross,min:vs.length?Math.min(...vs):null,max:vs.length?Math.max(...vs):null,rpm:V['0C'],coolant:V['05']};
+  if(trip)trip.o2tests.push(res);snapBusy=false}
+
+/* ================= health snapshot ================= */
+const DTC={P0010:'Camshaft timing actuator circuit',P0011:'Camshaft timing over-advanced',P0012:'Camshaft timing over-retarded',P0031:'Front O2 sensor heater circuit low',P0037:'Rear O2 sensor heater circuit low',P0101:'Airflow sensor range/performance',P0102:'Airflow sensor signal low',P0103:'Airflow sensor signal high',P0106:'Manifold pressure sensor range/performance',P0107:'Manifold pressure sensor low',P0108:'Manifold pressure sensor high',P0112:'Intake air temp sensor low',P0113:'Intake air temp sensor high',P0116:'Coolant temp sensor range/performance',P0117:'Coolant temp sensor low',P0118:'Coolant temp sensor high',P0121:'Throttle position sensor range/performance',P0122:'Throttle position sensor low',P0123:'Throttle position sensor high',P0125:'Engine takes too long to warm up',P0128:'Coolant below thermostat temperature (thermostat stuck open?)',P0130:'Front O2 sensor circuit',P0131:'Front O2 sensor low voltage',P0132:'Front O2 sensor high voltage',P0133:'Front O2 sensor slow response',P0134:'Front O2 sensor no activity',P0135:'Front O2 sensor heater circuit',P0136:'Rear O2 sensor circuit',P0141:'Rear O2 sensor heater circuit',P0171:'Running lean (too much air / too little fuel)',P0172:'Running rich (too much fuel)',P0201:'Injector 1 circuit',P0202:'Injector 2 circuit',P0203:'Injector 3 circuit',P0204:'Injector 4 circuit',P0230:'Fuel pump circuit',P0300:'Random/multiple cylinder misfire',P0301:'Cylinder 1 misfire',P0302:'Cylinder 2 misfire',P0303:'Cylinder 3 misfire',P0304:'Cylinder 4 misfire',P0316:'Misfire during start-up',P0320:'Crankshaft position signal',P0325:'Knock sensor circuit',P0335:'Crankshaft position sensor circuit',P0340:'Camshaft position sensor circuit',P0351:'Ignition coil A circuit',P0352:'Ignition coil B circuit',P0353:'Ignition coil C circuit',P0354:'Ignition coil D circuit',P0400:'EGR flow',P0420:'Catalytic converter efficiency below threshold',P0441:'Evap purge flow incorrect',P0442:'Small evap leak (check fuel cap)',P0443:'Evap purge valve circuit',P0455:'Large evap leak (check fuel cap)',P0456:'Very small evap leak',P0500:'Vehicle speed sensor',P0505:'Idle control system',P0506:'Idle speed lower than expected',P0507:'Idle speed higher than expected',P0560:'System voltage',P0562:'System voltage low',P0563:'System voltage high',P0600:'Engine computer communication',P0603:'Engine computer memory',P0605:'Engine computer memory (ROM)',P0700:'Transmission fault (see transmission codes)',P1000:'Ford: self-tests not finished yet (normal after battery disconnect)',P1131:'Ford: front O2 sensor shows lean',P1132:'Ford: front O2 sensor shows rich',P2195:'Front O2 sensor stuck lean',P2196:'Front O2 sensor stuck rich',U0100:'Lost communication with engine computer',U0121:'Lost communication with ABS',U0155:'Lost communication with instrument cluster'};
+function dtcArea(c){const s=c[0],d=c[2];if(s==='P')return{'0':'Fuel/air or emissions','1':'Fuel and air metering','2':'Fuel injectors','3':'Ignition or misfire','4':'Emissions controls','5':'Speed, idle or electrical','6':'Engine computer or outputs','7':'Transmission','8':'Transmission','9':'Transmission'}[d]||'Powertrain';return{C:'Chassis',B:'Body',U:'Network / communication'}[s]||''}
+function decodeDtc(h){const n=parseInt(h[0],16);return'PCBU'[n>>2]+(n&3)+h.slice(1,4)}
+function parseDtcs(r,mode){
+  if(/NO DATA/i.test(r)&&!joinHex(r).includes(mode))return[];
+  if(bad(r)&&!joinHex(r).includes(mode))return null;const out=[];
+  if(isCan){const h=joinHex(r);let i=h.indexOf(mode);while(i>=0){const n=parseInt(h.substr(i+2,2),16);const body=h.substr(i+4,n*4);for(let k=0;k+4<=body.length;k+=4){const c=body.substr(k,4);if(c!=='0000')out.push(decodeDtc(c))}if(!n)break;i=h.indexOf(mode,i+4+n*4)}}
+  else for(const l of lines(r)){const h=l.replace(/\s/g,'').toUpperCase();if(!h.startsWith(mode))continue;for(let k=2;k+4<=h.length;k+=4){const c=h.substr(k,4);if(c!=='0000')out.push(decodeDtc(c))}}
+  return[...new Set(out)]}
+function asciiAfter(r,prefix){const h=joinHex(r),i=h.indexOf(prefix);if(i<0)return null;let s='';for(let k=i+prefix.length+2;k<h.length;k+=2){const c=parseInt(h.substr(k,2),16);if(c>=32&&c<127)s+=String.fromCharCode(c)}return s.trim()||null}
+function decodeMonitors(st){if(!st)return null;const B=st[1],C=st[2],D=st[3];const m=[['Misfire',B&1,B&16],['Fuel system',B&2,B&32],['Sensors & components',B&4,B&64]];
+  if(!(B&8))[['Catalytic converter',0],['Heated catalyst',1],['Evaporative system',2],['Secondary air',3],['A/C refrigerant',4],['Oxygen sensors',5],['Oxygen sensor heaters',6],['EGR / VVT',7]].forEach(([n,b])=>m.push([n,C&(1<<b),D&(1<<b)]));
+  return m.filter(x=>x[1]).map(([n,,inc])=>({test:n,done:!inc}))}
+const MIDN=m=>{const n=parseInt(m,16);if(n>=1&&n<=0x10)return'O2 sensor '+['B1S1','B1S2','B1S3','B1S4','B2S1','B2S2','B2S3','B2S4'][(n-1)%8];if(n>=0x21&&n<=0x24)return'Catalyst bank '+(n-0x20);if(n>=0x31&&n<=0x34)return'EGR / VVT '+(n-0x30);if(n>=0x35&&n<=0x38)return'VVT bank '+(n-0x34);if(n>=0x39&&n<=0x3D)return'Evap system';if(n>=0x41&&n<=0x50)return'O2 heater '+['B1S1','B1S2','B1S3','B1S4','B2S1','B2S2','B2S3','B2S4'][(n-0x41)%8];if(n>=0x61&&n<=0x64)return'Heated catalyst';if(n>=0x71&&n<=0x74)return'Secondary air';if(n===0x81||n===0x82)return'Fuel system bank '+(n-0x80);if(n===0xA1)return'Misfire (all cylinders)';if(n>=0xA2&&n<=0xAD)return'Misfire cylinder '+(n-0xA1);return'Monitor '+m};
+async function readMode06(){
+  if(!isCan)return{note:'Mode 06 decoding needs a CAN car; raw data not collected.'};
+  const mids=new Set();for(const base of [0,0x20,0x40,0x60,0x80,0xA0,0xC0,0xE0]){if(base&&!mids.has(hex2(base)))break;const b=bytesFor(await cmd('06'+hex2(base),4000),'46'+hex2(base),4);if(!b)break;for(let i=0;i<32;i++)if(b[i>>3]&(0x80>>(i&7)))mids.add(hex2(base+i+1))}
+  const out=[];for(const m of [...mids].filter(m=>!['20','40','60','80','A0','C0','E0'].includes(m)).sort()){const r=await cmd('06'+m,4000);const h=rawAfter(r,'46'+m);if(h==null){out.push({mid:m,name:MIDN(m),raw:joinHex(r).slice(0,80)});continue}
+    let body=m+h;for(let k=0;k+18<=body.length;k+=18){const rec=body.substr(k,18);if(rec.slice(0,2)!==m)break;const val=parseInt(rec.substr(6,4),16),min=parseInt(rec.substr(10,4),16),max=parseInt(rec.substr(14,4),16);
+      out.push({mid:m,name:MIDN(m),tid:rec.substr(2,2),uas:rec.substr(4,2),val,min,max,pass:val>=min&&val<=max})}}
+  return{tests:out}}
+async function takeSnapshot(label){
+  if(snapBusy)return null;snapBusy=true;evt('snapshot',label);setNote('Running health check ('+label+')…');
+  const s={label,at:trip?Math.round((Date.now()-trip.start)/1000):null,time:new Date().toISOString(),live:{rpm:V['0C'],coolant:V['05'],speed:V['0D'],ltft:V['07'],stft:V['06'],volt:V.volt}};
+  try{
+    const st=bytesFor(await cmd('0101'),'4101',4);s.status=st?{mil:!!(st[0]&0x80),count:st[0]&0x7f,raw:st}:null;s.monitors=decodeMonitors(st);
+    if(supported.has('41')){const c=bytesFor(await cmd('0141'),'4141',4);s.thisCycle=decodeMonitors(c?[0,...c.slice(1)]:null)}
+    s.stored=parseDtcs(await cmd('03',5000),'43');s.pending=parseDtcs(await cmd('07',5000),'47');s.permanent=parseDtcs(await cmd('0A',5000),'4A');
+    const ff=bytesFor(await cmd('020200'),'420200',2);s.freeze=null;
+    if(ff&&(ff[0]||ff[1])){s.freeze={dtc:decodeDtc(hex2(ff[0])+hex2(ff[1]))};for(const p of ['04','05','06','07','0B','0C','0D','0E','0F','11','03']){if(!PIDS[p])continue;const b=bytesFor(await cmd('02'+p+'00'),'42'+p+'00',PIDS[p].b);if(b)try{s.freeze[p]=+PIDS[p].f(b.length<PIDS[p].b?[...b,0,0]:b).toFixed(2)}catch(e){}}}
+    s.counters={};for(const[p,n]of [['21','km with check-engine light on'],['31','km since codes cleared'],['30','warm-ups since codes cleared'],['4D','minutes with light on'],['4E','minutes since codes cleared'],['1F','seconds since engine start']])if(supported.has(p)){const b=bytesFor(await cmd('01'+p),'41'+p,p==='30'?1:2);if(b)s.counters[n]=p==='30'?b[0]:u16(b.length<2?[0,b[0]]:b)}
+    for(const p of ['13','1C','12','1D','1E','51'])if(supported.has(p)){const b=bytesFor(await cmd('01'+p),'41'+p,1);if(b)s['pid'+p]=b[0]}
+    s.mode06=await readMode06();
+    if(!carInfo.vin||label==='manual'){carInfo.vin=asciiAfter(await cmd('0902',5000),'4902');carInfo.cal=asciiAfter(await cmd('0904',5000),'4904');carInfo.cvn=rawAfter(await cmd('0906',5000),'4906');carInfo.ecu=asciiAfter(await cmd('090A',5000),'490A');carInfo.iupr=rawAfter(await cmd('0908',5000),'4908');carInfo.proto=proto;carInfo.elm=elmId;renderCar()}
+    s.car={...carInfo};
+  }catch(e){s.error=e.message}
+  if(trip){trip.snapshots.push(s);dbPut(cleanTrip(trip))}
+  lastSnap=s;renderHealth(s);setNote('Last health check: '+label+' at '+new Date().toLocaleTimeString());snapBusy=false;return s}
+let lastSnap=null;const carInfo={};
+function setNote(t){$('healthWhen').textContent=t}
+$('bHealth').onclick=async()=>{$('bHealth').disabled=true;await takeSnapshot('manual');$('bHealth').disabled=false};
+
+/* ================= rendering ================= */
+function renderHealth(s){
+  if(!s){$('healthOut').innerHTML='<p class="note">No health check yet.</p>';return}
+  let h=`<p class="note">${esc(s.label)} · ${esc(new Date(s.time).toLocaleString())}${s.live&&s.live.coolant!=null?' · coolant '+fmt(s.live.coolant)+' °C':''}</p>`;
+  const mil=s.status?s.status.mil:null;
+  h+=`<div class="card lamp"><span class="dot ${mil==null?'off':mil?'bad':''}"></span>${mil==null?'Could not read the check-engine light':mil?'Check-engine light is ON':'Check-engine light is off'}</div>`;
+  const tbl=(title,list,why)=>list==null?`<h3>${title}</h3><p class="note">The car did not answer.</p>`:!list.length?`<h3>${title}</h3><div class="card lamp"><span class="dot"></span>None</div>`:`<h3>${title}</h3><p class="note">${why}</p><table class="stack"><thead><tr><th>Code</th><th>Meaning</th><th>Area</th></tr></thead><tbody>${list.map(c=>`<tr><td class="code">${esc(c)}</td><td>${esc(DTC[c]||'Not in the built-in list')}</td><td>${esc(dtcArea(c))}</td></tr>`).join('')}</tbody></table>`;
+  h+=tbl('Confirmed fault codes',s.stored,'Logged by the engine computer.')+tbl('Developing (pending) codes',s.pending,'Seen once; may become confirmed.')+tbl('Permanent codes',s.permanent,'Clear only after the car confirms the fix itself.');
+  if(s.freeze)h+=`<h3>Freeze frame (conditions when ${esc(s.freeze.dtc)} was set)</h3><table><tbody>${Object.entries(s.freeze).filter(([k])=>k!=='dtc').map(([k,v])=>`<tr><td>${esc(PIDS[k]?.n||k)}</td><td class="r num">${esc(v)} ${esc(PIDS[k]?.u||'')}</td></tr>`).join('')}</tbody></table>`;
+  if(s.monitors)h+=`<h3>Self-tests since codes were cleared</h3><table class="stack"><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody>${s.monitors.map(m=>`<tr><td>${esc(m.test)}</td><td><span class="dot ${m.done?'':'warn'}" style="display:inline-block;vertical-align:-2px;margin-right:6px"></span>${m.done?'Passed':'Not finished yet'}</td></tr>`).join('')}</tbody></table>`;
+  const tests=s.mode06&&s.mode06.tests||[];
+  if(tests.length){const mis=tests.filter(t=>/^A[2-9A-D]$/.test(t.mid)&&t.tid==='0B');
+    if(mis.length)h+=`<h3>Misfires per cylinder (average of recent drives)</h3><table><tbody>${mis.map(t=>`<tr><td>${esc(t.name)}</td><td class="r num">${t.val}</td></tr>`).join('')}</tbody></table><p class="note">0 is ideal. One cylinder clearly higher than the rest points to its plug, coil or injector.</p>`;
+    const fails=tests.filter(t=>t.pass===false);
+    h+=`<h3>Engine computer's own lab tests</h3><div class="card lamp"><span class="dot ${fails.length?'bad':''}"></span>${tests.filter(t=>t.pass!=null).length} results · ${fails.length?fails.length+' outside limits':'all within limits'}</div>${fails.length?`<table><tbody>${fails.map(t=>`<tr><td>${esc(t.name)} (test ${esc(t.tid)})</td><td class="r num">${t.val} (limits ${t.min}–${t.max})</td></tr>`).join('')}</tbody></table>`:''}`}
+  const c=s.counters||{};if(Object.keys(c).length)h+=`<h3>Counters</h3><table><tbody>${Object.entries(c).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="r num">${esc(v)}</td></tr>`).join('')}</tbody></table>`;
+  $('healthOut').innerHTML=h}
+function renderCar(){const v=carInfo.vin&&carInfo.vin.length>=17?carInfo.vin.slice(-17):carInfo.vin;
+  const rows=[['VIN (chassis number)',v||'Not reported'],['Engine computer',carInfo.ecu||'Not reported'],['Software calibration',carInfo.cal||'Not reported'],['Calibration check number',carInfo.cvn||'–'],['Protocol',carInfo.proto||'–'],['Scanner chip',carInfo.elm||'–'],['Readings this car supports',[...supported].length+' items']];
+  $('carOut').innerHTML=`<table><tbody>${rows.map(([k,x])=>`<tr><td>${esc(k)}</td><td class="r num">${esc(x)}</td></tr>`).join('')}</tbody></table><p class="note">The VIN should match the one stamped on the body and on the RC.</p>`}
+function arcGauge(el,val,max,color,label,unit,ticks){
+  const W=300,H=222,cx=150,cy=150,r=118,a0=-210,a1=30,len=Math.PI*r*240/180;
+  const pt=a=>[cx+r*Math.cos(a*Math.PI/180),cy+r*Math.sin(a*Math.PI/180)];const [x0,y0]=pt(a0),[x1,y1]=pt(a1),path=`M${x0} ${y0} A${r} ${r} 0 1 1 ${x1} ${y1}`;
+  const frac=val==null?0:Math.max(0,Math.min(1,val/max));
+  if(!el._init){el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" aria-label="${esc(label)}"><path d="${path}" fill="none" stroke="#2c343c" stroke-width="16" stroke-linecap="round"/><path class="needle" d="${path}" fill="none" stroke="${color}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${len}"/>${ticks.map(t=>{const a=a0+240*t/max;return`<text x="${cx+(r-30)*Math.cos(a*Math.PI/180)}" y="${cy+(r-30)*Math.sin(a*Math.PI/180)+4}" text-anchor="middle" font-size="13" fill="#7d8891">${t>=1000?t/1000:t}</text>`}).join('')}<text x="${cx}" y="${H-8}" text-anchor="middle" font-size="15" fill="#9aa5ae">${esc(label)}</text></svg><div class="v num">–</div><div class="u">${esc(unit)}</div>`;el._init=1}
+  el.querySelector('.needle').style.strokeDashoffset=len*(1-frac);el.querySelector('.v').textContent=val==null?'–':Math.round(val)}
+function renderLive(){
+  arcGauge($('gRpm'),V['0C'],7000,'#f0581f','Engine speed','rpm',[0,1000,2000,3000,4000,5000,6000,7000]);
+  arcGauge($('gSpd'),V['0D'],180,'#0f8b8d','Road speed','km/h',[0,20,40,60,80,100,120,140,160,180]);
+  const order=['07','06','05','03','11','04','0B','10','0F','0E','14','15','24','44','2E','0A','2F','46','33','42'];
+  const list=[...order.filter(p=>supported.has(p)),...pollable().filter(p=>!order.includes(p)&&!['0C','0D'].includes(p))];
+  const tiles=list.map(p=>{const d=PIDS[p]||{n:'PID '+p+' (raw)',u:'',d:0,h:'Not decoded by this page; saved raw for later analysis.'},v=V[p];const w=d.warn&&typeof v==='number'?d.warn(v):'';
+    const shown=d.txt&&v!=null?esc(d.txt(v)):typeof v==='number'?fmt(v,d.d)+`<small>${esc(d.u)}</small>`:v==null?'–':esc(v);
+    return`<div class="tile ${w}" data-p="${p}"><div class="k"><span>${esc(d.n)}</span><i tabindex="0">i</i></div><div class="val num" style="${d.txt||typeof v==='string'?'font-size:18px':''}">${shown}</div><div class="tip">${esc(d.h||'')}</div></div>`});
+  tiles.push(`<div class="tile" data-p="volt"><div class="k"><span>Battery (scanner)</span><i tabindex="0">i</i></div><div class="val num">${fmt(V.volt,1)}<small>V</small></div><div class="tip">Engine running: 13.5–14.7 V means charging well. Engine off: 12.4–12.7 V is a healthy battery.</div></div>`);
+  const open=document.querySelector('.tile.show')?.dataset.p;$('tiles').innerHTML=tiles.join('');if(open)document.querySelector(`.tile[data-p="${open}"]`)?.classList.add('show');
+  renderStrip()}
+$('tiles').addEventListener('click',e=>{const t=e.target.closest('.tile');if(!t)return;const was=t.classList.contains('show');document.querySelectorAll('.tile.show').forEach(x=>x.classList.remove('show'));if(!was)t.classList.add('show')});
+function renderStrip(){
+  const t=trip,dur=t?(Date.now()-t.start)/1000:0;
+  const c=t?[['Recording',hhmm(dur)],['Samples saved',t.samples.length],['Readings per sample',t.cols.length-1],['Health checks',t.snapshots.map(s=>s.label==='start of trip'?'start ✓':s.label==='engine warm'?'warm ✓':'manual ✓').join(' · ')||'pending'],['O2 tests',t.o2tests.length],['Disconnects',t.events.filter(e=>e[1]==='link'&&/lost/.test(e[2])).length]]:[['Recording','Waiting for engine to run']];
+  $('collect').innerHTML=c.map(([k,v])=>`<div><span>${esc(k)}</span><b class="num" style="font-size:18px">${esc(v)}</b></div>`).join('');
+  const items=t?[['Distance',fmt(t.dist,2)+' km'],['Fuel used',fmt(t.fuel*1000,0)+' ml'],['Mileage',t.fuel>0.01?fmt(t.dist/t.fuel,1)+' km/L':'–'],['Cost','₹'+fmt(t.fuel*S.price,1)],['Idling',hhmm(t.idle)]]:[];
+  $('tripStrip').hidden=!t;$('tripStrip').innerHTML=items.map(([k,v])=>`<div><span>${esc(k)}</span><b class="num">${esc(v)}</b></div>`).join('')}
+
+/* ================= trips list & export ================= */
+let openTrip=null;
+async function renderTrips(){
+  const all=(await dbAll()).sort((a,b)=>b.start-a.start);
+  if(!all.length){$('tripList').innerHTML='<p class="note">No trips yet.</p>';$('tripDetail').innerHTML='';return}
+  $('tripList').innerHTML=`<table class="stack"><thead><tr><th>Started</th><th class="r">Time</th><th class="r">Distance</th><th class="r">Samples</th><th class="r">Checks</th></tr></thead><tbody>${all.map(t=>`<tr class="trip" data-id="${esc(t.id)}" tabindex="0"><td>${esc(new Date(t.start).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}))}${t.demo?' · demo':''}</td><td class="r num">${hhmm((t.end-t.start)/1000)}</td><td class="r num">${fmt(t.dist,2)} km</td><td class="r num">${(t.samples||[]).length}</td><td class="r num">${(t.snapshots||[]).length}</td></tr>`).join('')}</tbody></table>`;
+  if(openTrip){const t=all.find(x=>x.id===openTrip);if(t)showTrip(t);else $('tripDetail').innerHTML=''}}
+$('tripList').addEventListener('click',async e=>{const r=e.target.closest('.trip');if(!r)return;openTrip=r.dataset.id;const t=(await dbAll()).find(x=>x.id===openTrip);if(t){showTrip(t);$('tripDetail').scrollIntoView({behavior:'smooth'})}});
+$('tripList').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.click()});
+function showTrip(t){
+  const price=t.price||S.price,dur=(t.end-t.start)/1000;
+  const stats=[['Distance',fmt(t.dist,2)+' km'],['Time',hhmm(dur)],['Fuel used',fmt(t.fuel,2)+' L'],['Mileage',t.fuel>0.01?fmt(t.dist/t.fuel,1)+' km/L':'–'],['Cost','₹'+fmt(t.fuel*price,1)],['Idling',hhmm(t.idle)],['Top speed',fmt(t.maxSpd)+' km/h'],['Max coolant',fmt(t.maxCoolant)+' °C'],['Warm (80 °C) after',t.warmAt!=null?hhmm(t.warmAt):'never'],['Samples',(t.samples||[]).length],['Health checks',(t.snapshots||[]).length],['Gaps / disconnects',(t.events||[]).filter(e=>/lost|background/.test(e[2])).length]];
+  $('tripDetail').innerHTML=`<h3>Trip on ${esc(new Date(t.start).toLocaleString())}</h3><div class="strip">${stats.map(([k,v])=>`<div><span>${esc(k)}</span><b class="num" style="font-size:20px">${esc(v)}</b></div>`).join('')}</div>
+  <div class="row"><button id="bJson" class="pri">Export this trip for Claude</button><button id="bCsv">Download CSV</button><button id="bShowSnap">Show its health check</button><button id="bDel">Delete trip</button></div>`;
+  $('bJson').onclick=()=>download(`figo-trip-${new Date(t.start).toISOString().slice(0,16).replace(/:/g,'')}.json`,JSON.stringify(exportShape([t])),'application/json');
+  $('bCsv').onclick=()=>download(`figo-trip-${new Date(t.start).toISOString().slice(0,16).replace(/:/g,'')}.csv`,t.cols.map(c=>c==='t'?'seconds':PIDS[c]?`${c}_${PIDS[c].n.replace(/[^a-z0-9]+/gi,'_')}_${PIDS[c].u.replace(/[^a-z0-9%]/gi,'')}`:c).join(',')+'\n'+t.samples.map(s=>s.map(x=>x??'').join(',')).join('\n'),'text/csv');
+  $('bShowSnap').onclick=()=>{const s=(t.snapshots||[]).at(-1);document.querySelector('[data-t=health]').click();renderHealth(s)};
+  let armed=false;$('bDel').onclick=async()=>{if(!armed){armed=true;$('bDel').textContent='Tap again to delete';setTimeout(()=>{armed=false;if($('bDel'))$('bDel').textContent='Delete trip'},3000);return}await dbDel(t.id);openTrip=null;renderTrips()}}
+function exportShape(trips){return{format:'figo-health-logger',version:VERSION,exported:new Date().toISOString(),car:'2014 Ford Figo 1.2 petrol',odometer_km:S.odo||null,settings:{price:S.price,disp:S.disp,cal:S.cal},
+  pid_names:Object.fromEntries(Object.entries(PIDS).map(([k,d])=>[k,d.n+(d.u?' ('+d.u+')':'')])),trips}}
+$('bExportAll').onclick=async()=>download('figo-health-all-trips.json',JSON.stringify(exportShape(await dbAll())),'application/json');
+$('bImport').onclick=()=>$('fImport').click();
+$('fImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());const arr=Array.isArray(d)?d:d.trips||[];for(const t of arr)if(t&&t.id&&Array.isArray(t.samples))await dbPut(t);renderTrips()}catch(err){$('tripList').insertAdjacentHTML('afterbegin','<p class="note">That file is not a trips backup.</p>')}e.target.value=''};
+
+/* ================= connect, reconnect, background ================= */
+function setStatus(t,cls=''){$('status').textContent=t;$('status').className='pill '+cls}
+function banner(t){$('intro').innerHTML=`<b>Heads up</b><p style="margin:6px 0 0">${esc(t)}</p>`;$('intro').hidden=false}
+async function makeLink(kind,silent){
+  if(kind==='demo')return new DemoLink();
+  if(silent){const ports=await navigator.serial.getPorts();if(!ports.length)return null;return new SerialLink(ports[ports.length-1])}
+  return new SerialLink()}
+async function start(kind,silent){
+  if(link&&link.alive)return;
+  try{const l=await makeLink(kind,silent);if(!l)return;link=l;linkKind=kind;await link.open()}
+  catch(e){link=null;if(silent)return;if(e.name==='NotFoundError'){setStatus('Not connected');return}setStatus('Connection failed','err');banner('Could not open the scanner: '+e.message+'. Check it is paired in Bluetooth settings and not connected to another device, then try again.');log('!!',e.message);return}
+  link.onclose=onLost;setButtons(true);
+  if(!await initElm()){await link.close();link=null;setButtons(false);return}
+  $('intro').hidden=true;setStatus(kind==='demo'?'Demo logging':'Logging','live');
+  if(trip){evt('link','reconnected after '+Math.round((Date.now()-(lostAt||Date.now()))/1000)+' s');lostAt=null}
+  if(S.wake==='1'&&navigator.wakeLock)try{wakeLock=await navigator.wakeLock.request('screen')}catch(e){}
+  pollLoop()}
+function onLost(){running=false;if(stopRequested)return;setStatus('Scanner lost, retrying…','err');lostAt=lostAt||Date.now();evt('link','lost connection');setButtons(false,true)}
+let retryBusy=false;
+setInterval(async()=>{
+  if(lostAt&&trip&&Date.now()-lostAt>180000){await endTrip('scanner gone for 3 min');setStatus('Not connected')}
+  if(!lostAt||retryBusy||stopRequested||(link&&link.alive))return;
+  retryBusy=true;try{if(link){try{await link.close()}catch(e){}link=null}await start(linkKind,true)}finally{retryBusy=false}
+},5000);
+async function stop(){stopRequested=true;running=false;await q;await endTrip('disconnected by user');if(link){await link.close();link=null}lostAt=null;setButtons(false);if(wakeLock){try{await wakeLock.release()}catch(e){}wakeLock=null}setStatus('Not connected');stopRequested=false}
+function setButtons(on,retrying){$('bStop').disabled=!on&&!retrying;$('bConnect').disabled=on;$('bDemo').disabled=on||retrying;$('bHealth').disabled=!on}
+$('bConnect').onclick=()=>{lostAt=null;start('serial')};$('bDemo').onclick=()=>start('demo');$('bStop').onclick=()=>stop();
+let hiddenAt=null;
+document.addEventListener('visibilitychange',async()=>{
+  if(document.visibilityState==='hidden'){hiddenAt=Date.now();evt('page','went to background')}
+  else{if(hiddenAt){const gap=Date.now()-hiddenAt;evt('page','back on screen after '+Math.round(gap/1000)+' s');if(gap>10000&&trip){$('bgFrom').textContent=new Date(hiddenAt).toLocaleTimeString();$('bgFor').textContent=hhmm(gap/1000);$('bgwarn').hidden=false}}hiddenAt=null;
+    if(running&&S.wake==='1'&&navigator.wakeLock&&(!wakeLock||wakeLock.released))try{wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}});
+if(!('serial' in navigator)){$('nosupport').hidden=false;$('bConnect').disabled=true}
+
+/* ================= boot ================= */
+openDB().then(async()=>{const all=await dbAll();for(const t of all)if(!t.end){t.end=t.start+((t.samples.at(-1)?.[0]||0)*1000);await dbPut(t)}renderTrips();
+  if('serial' in navigator){try{const ports=await navigator.serial.getPorts();if(ports.length){setStatus('Reconnecting…','busy');await start('serial',true);if(!link)setStatus('Not connected')}}catch(e){}}});
+new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,x=c;while(x=x.previousElementSibling)i+=x.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document.body,{childList:true,subtree:true});
+renderLive();
+window.__obd={parseDtcs,bytesFor,joinHex,decodeDtc,asciiAfter,readMode06,setCan:v=>isCan=v,get trip(){return trip},get link(){return link},onLost:()=>link&&link.onclose&&(link.alive=false,link.onclose()),exportShape,dbAll};
+}
+</script>
+</body>
+</html>
