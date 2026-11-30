@@ -112,6 +112,12 @@ final class Store {
         return name;
     }
 
+    static void saveJson(Context c, String name, JSONObject o) {
+        try (FileOutputStream f = new FileOutputStream(new File(c.getFilesDir(), name))) { f.write(o.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+    }
+
+    static JSONObject readJson(Context c, String name) { return read(new File(c.getFilesDir(), name)); }
+
     static void saveLastHealth(Context c, JSONObject s) {
         try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "last-health.json"))) { o.write(s.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
     }

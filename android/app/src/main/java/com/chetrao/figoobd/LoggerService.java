@@ -36,7 +36,7 @@ import java.util.TreeSet;
  * records trips, runs health checks, and saves everything to app storage. Read-only towards the car.
  */
 public class LoggerService extends Service {
-    static final String VERSION = "app-1";
+    static final String VERSION = "app-2";
     static final String CHANNEL = "logger";
     static volatile LoggerService instance;
     static volatile String status = "Stopped";
@@ -44,6 +44,11 @@ public class LoggerService extends Service {
     static volatile String tripText = "";
     static volatile String healthText = "No health check yet.";
     static volatile boolean snapshotRequested = false;
+    static volatile boolean o2Requested = false;
+    static volatile boolean acRequested = false;
+    static volatile boolean acCancel = false;
+    static volatile String acText = "";
+    static volatile JSONObject lastMetrics = null;
     private static final ArrayDeque<String> LOG = new ArrayDeque<>();
 
     static void log(String dir, String t) {
@@ -79,6 +84,18 @@ public class LoggerService extends Service {
     private int hardAcc, hardBrk;
     private boolean startSnapDone, warmSnapDone;
     private final ArrayList<Long> timeouts = new ArrayList<>();
+    // health metrics for the current trip
+    private Stat idleRpm, idleMap, idleTrim, idleLtft, idleLoad, cruiseTrim, cruiseLtft, voltRun;
+    private Double voltOff;
+    private long voltAddedAt;
+    // A/C test
+    private int acPhase = 0;
+    private long acPhaseStart;
+    private Stat[] acLoad, acRpm, acVolt;
+    private Double[] acCoolStart;
+    private JSONArray acSamples;
+    private final ArrayList<double[]> acOnLoad = new ArrayList<>();
+    private static final int[] AC_SECS = {0, 120, 180, 120};
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -208,6 +225,7 @@ public class LoggerService extends Service {
     }
 
     private void tickEngineOff() {
+        try { java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+\\.\\d)\\s*V").matcher(cmd("ATRV", 2000)); if (m.find()) { voltOff = Double.parseDouble(m.group(1)); saveMetrics(); } } catch (Exception ignored) {}
         if (trip != null) {
             if (offSince == 0) offSince = System.currentTimeMillis();
             else if (System.currentTimeMillis() - offSince > 60000) endTrip("engine off for 60 s");
@@ -296,6 +314,7 @@ public class LoggerService extends Service {
         }
         double lph = fuelRate();
         tripTick(lph);
+        acTick();
         renderLive(lph);
         autoTasks();
         long el = System.currentTimeMillis() - t0;
@@ -344,6 +363,8 @@ public class LoggerService extends Service {
         maxCoolant = null; warmAt = null; hardAcc = hardBrk = 0;
         lastTick = lastSample = lastEvt = lastSave = offSince = lostAt = 0;
         startSnapDone = warmSnapDone = false;
+        idleRpm = new Stat(); idleMap = new Stat(); idleTrim = new Stat(); idleLtft = new Stat(); idleLoad = new Stat();
+        cruiseTrim = new Stat(); cruiseLtft = new Stat(); voltRun = new Stat();
         try {
             trip.put("id", "t" + tripStart);
             trip.put("v", VERSION);
@@ -382,6 +403,14 @@ public class LoggerService extends Service {
             maxCoolant = maxCoolant == null ? ct : Math.max(maxCoolant, ct);
             if (warmAt == null && ct >= 80) warmAt = (int) ((now - tripStart) / 1000);
         }
+        if (rpm > 300) {
+            boolean warm = ct != null && ct >= 80;
+            Double st = num("06"), lt = num("07");
+            Double tot = (st != null && lt != null) ? st + lt : null;
+            if (warm && spd < 2) { idleRpm.add(rpm); idleMap.add(num("0B")); idleTrim.add(tot); idleLtft.add(lt); idleLoad.add(num("04")); }
+            if (warm && spd >= 40) { cruiseTrim.add(tot); cruiseLtft.add(lt); }
+            if (volt != null && lastVolt != voltAddedAt) { voltAddedAt = lastVolt; voltRun.add(volt); }
+        }
         if (now - lastSample >= 1000) {
             int ts = (int) ((now - tripStart) / 1000);
             JSONArray row = new JSONArray();
@@ -414,9 +443,34 @@ public class LoggerService extends Service {
         saveTripMaybe();
     }
 
+    private JSONObject metricsJson() {
+        JSONObject m = new JSONObject();
+        try {
+            m.put("time", System.currentTimeMillis());
+            m.put("tripMins", trip == null ? 0 : (System.currentTimeMillis() - tripStart) / 60000.0);
+            if (idleRpm != null) {
+                m.put("idleRpm", idleRpm.json()); m.put("idleMap", idleMap.json()); m.put("idleTrim", idleTrim.json());
+                m.put("idleLtft", idleLtft.json()); m.put("idleLoad", idleLoad.json());
+                m.put("cruiseTrim", cruiseTrim.json()); m.put("cruiseLtft", cruiseLtft.json()); m.put("voltRun", voltRun.json());
+            }
+            m.put("voltOff", voltOff == null ? JSONObject.NULL : voltOff);
+            m.put("warmAt", warmAt == null ? JSONObject.NULL : warmAt);
+            m.put("maxCoolant", maxCoolant == null ? JSONObject.NULL : maxCoolant);
+            m.put("dist", dist); m.put("fuel", fuel);
+        } catch (Exception ignored) {}
+        return m;
+    }
+
+    private void saveMetrics() {
+        JSONObject m = metricsJson();
+        if (trip == null && idleRpm == null && voltOff == null) return;
+        lastMetrics = m;
+        Store.saveJson(this, "last-metrics.json", m);
+    }
+
     private void saveTripMaybe() {
         long now = System.currentTimeMillis();
-        if (trip != null && now - lastSave > 15000) { lastSave = now; Store.saveTrip(this, fillTrip(false)); }
+        if (trip != null && now - lastSave > 15000) { lastSave = now; Store.saveTrip(this, fillTrip(false)); saveMetrics(); }
     }
 
     private JSONObject fillTrip(boolean ended) {
@@ -428,6 +482,7 @@ public class LoggerService extends Service {
             trip.put("maxCoolant", maxCoolant == null ? JSONObject.NULL : maxCoolant);
             trip.put("warmAt", warmAt == null ? JSONObject.NULL : warmAt);
             trip.put("hardAcc", hardAcc); trip.put("hardBrk", hardBrk);
+            trip.put("metrics", metricsJson());
             trip.put("samples", samples); trip.put("events", events); trip.put("snapshots", snapshots); trip.put("o2tests", o2tests);
         } catch (Exception ignored) {}
         return trip;
@@ -437,6 +492,7 @@ public class LoggerService extends Service {
         if (trip == null) return;
         evt("trip", "ended: " + why);
         JSONObject t = fillTrip(true);
+        saveMetrics();
         trip = null;
         offSince = 0; lostAt = 0;
         if (dist > 0.05 || samples.length() > 30 || snapshots.length() > 0) Store.saveTrip(this, t);
@@ -446,6 +502,9 @@ public class LoggerService extends Service {
 
     // ---------------------------------------------------------------- automatic checks
     private void autoTasks() throws IOException {
+        if (acRequested) { acRequested = false; startAcTest(); }
+        if (acPhase > 0) return; // keep polling steady during the A/C test
+        if (o2Requested) { o2Requested = false; o2Test("on request"); return; }
         if (trip == null) {
             if (snapshotRequested) { snapshotRequested = false; takeSnapshot("manual"); }
             return;
@@ -484,7 +543,9 @@ public class LoggerService extends Service {
             o.put("min", pts.isEmpty() ? JSONObject.NULL : mn); o.put("max", pts.isEmpty() ? JSONObject.NULL : mx);
             o.put("rpm", V.get("0C") == null ? JSONObject.NULL : V.get("0C"));
             o.put("coolant", V.get("05") == null ? JSONObject.NULL : V.get("05"));
+            try { Double fs = num("03"); o.put("closedLoop", fs != null && fs == 2); } catch (Exception ignored) {}
             if (trip != null) o2tests.put(o);
+            Store.saveJson(this, "last-o2.json", o);
         } catch (Exception ignored) {}
     }
 
@@ -600,6 +661,90 @@ public class LoggerService extends Service {
         if (trip != null) { snapshots.put(s); Store.saveTrip(this, fillTrip(false)); }
         Store.saveLastHealth(this, s);
         healthText = Store.healthSummary(s);
+        setStatus("Logging");
+    }
+
+    // ---------------------------------------------------------------- A/C test
+    private void beep() {
+        try { new android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 100).startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 500); } catch (Exception ignored) {}
+    }
+
+    private static final String[] AC_SAY = {"", "Keep the A/C OFF (fan can stay off)", "Turn the A/C ON: coldest setting, fan on medium", "Turn the A/C OFF again"};
+
+    private void startAcTest() {
+        if (numOr("0C", 0) < 300) { acText = "A/C test needs the engine running. Start the engine and try again."; return; }
+        acLoad = new Stat[]{null, new Stat(), new Stat(), new Stat()};
+        acRpm = new Stat[]{null, new Stat(), new Stat(), new Stat()};
+        acVolt = new Stat[]{null, new Stat(), new Stat(), new Stat()};
+        acCoolStart = new Double[4];
+        acSamples = new JSONArray();
+        acOnLoad.clear();
+        acCancel = false;
+        setAcPhase(1);
+    }
+
+    private void setAcPhase(int ph) {
+        acPhase = ph; acPhaseStart = System.currentTimeMillis();
+        if (ph >= 1 && ph <= 3) { acCoolStart[ph] = num("05"); evt("ac_test", "phase " + ph + ": " + AC_SAY[ph]); beep(); setStatus("A/C test: " + AC_SAY[ph]); }
+    }
+
+    private void acTick() {
+        if (acPhase == 0) return;
+        if (acCancel) { acPhase = 0; acText = "A/C test cancelled."; evt("ac_test", "cancelled"); setStatus("Logging"); return; }
+        long now = System.currentTimeMillis();
+        double el = (now - acPhaseStart) / 1000.0;
+        double spd = numOr("0D", 0);
+        Double load = num("04"), rpm = num("0C");
+        acLoad[acPhase].add(load); acRpm[acPhase].add(rpm);
+        if (volt != null) acVolt[acPhase].add(volt);
+        if (acPhase == 2 && load != null) acOnLoad.add(new double[]{el, load});
+        try { JSONArray r = new JSONArray(); r.put((Object) Double.valueOf(Stat.r(el + (acPhase == 1 ? 0 : acPhase == 2 ? 120 : 300)))); r.put(acPhase); r.put(load == null ? JSONObject.NULL : (Object) Double.valueOf(Stat.r(load))); r.put(rpm == null ? JSONObject.NULL : (Object) rpm); r.put(volt == null ? JSONObject.NULL : (Object) volt); acSamples.put(r); } catch (Exception ignored) {}
+        int left = (int) Math.max(0, AC_SECS[acPhase] - el);
+        acText = "Step " + acPhase + " of 3: " + AC_SAY[acPhase] + "\n" + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + " left. Stay parked, engine idling, foot off the pedal." + (spd > 3 ? "\nCar is moving: stop for an accurate result." : "");
+        if (el >= AC_SECS[acPhase]) {
+            if (acPhase < 3) setAcPhase(acPhase + 1);
+            else finishAcTest();
+        }
+    }
+
+    private void finishAcTest() {
+        acPhase = 0;
+        beep();
+        JSONObject res = new JSONObject();
+        try {
+            double off = (acLoad[1].mean * acLoad[1].n + acLoad[3].mean * acLoad[3].n) / Math.max(1, acLoad[1].n + acLoad[3].n);
+            double on = acLoad[2].mean;
+            List<Double> vals = new ArrayList<>();
+            for (double[] x : acOnLoad) vals.add(x[1]);
+            java.util.Collections.sort(vals);
+            double p90 = vals.isEmpty() ? on : vals.get((int) Math.min(vals.size() - 1, Math.floor(vals.size() * 0.9)));
+            double thr = off + Math.max(4, (p90 - off) / 2);
+            int engagements = 0, above = 0; boolean was = false;
+            for (double[] x : acOnLoad) { boolean a = x[1] > thr; if (a) above++; if (a && !was) engagements++; was = a; }
+            double frac = acOnLoad.isEmpty() ? 0 : above / (double) acOnLoad.size();
+            double perMin = engagements / (AC_SECS[2] / 60.0);
+            double delta = on - off;
+            double rpmDelta = acRpm[2].mean - (acRpm[1].mean + acRpm[3].mean) / 2;
+            Double coolRise = (acCoolStart[1] != null && num("05") != null) ? num("05") - acCoolStart[1] : null;
+            res.put("time", System.currentTimeMillis());
+            res.put("loadOff", Stat.r(off)); res.put("loadOn", Stat.r(on)); res.put("loadDelta", Stat.r(delta));
+            res.put("rpmOff1", Stat.r(acRpm[1].mean)); res.put("rpmOn", Stat.r(acRpm[2].mean)); res.put("rpmOff2", Stat.r(acRpm[3].mean)); res.put("rpmDelta", Stat.r(rpmDelta));
+            res.put("voltOff", acVolt[1].n > 0 ? Stat.r(acVolt[1].mean) : JSONObject.NULL); res.put("voltOnMin", acVolt[2].n > 0 ? Stat.r(acVolt[2].min) : JSONObject.NULL);
+            res.put("engagements", engagements); res.put("engagedFraction", Stat.r(frac)); res.put("cyclesPerMin", Stat.r(perMin));
+            res.put("coolantRise", coolRise == null ? JSONObject.NULL : Stat.r(coolRise));
+            res.put("samples", acSamples);
+            String verdict, level;
+            if (delta < 3) { level = "bad"; verdict = "Engine load barely changed with the A/C on: the compressor may not be engaging (clutch, relay, fuse or pressure switch / low gas)."; }
+            else if (frac > 0.85) { level = "ok"; verdict = "Compressor engaged and stayed on: normal on a warm day."; }
+            else if (perMin > 6) { level = "watch"; verdict = String.format(Locale.US, "Compressor short-cycling (%.0f times a minute): often a sign of low refrigerant. Ask for a pressure check.", perMin); }
+            else { level = "ok"; verdict = String.format(Locale.US, "Compressor engaging and cycling normally (about %.0f times a minute).", perMin); }
+            if (acVolt[2].n > 0 && acVolt[2].min < 13.0) { verdict += String.format(Locale.US, " Voltage dipped to %.1f V with the A/C on: get the alternator/battery checked.", acVolt[2].min); if (level.equals("ok")) level = "watch"; }
+            res.put("level", level); res.put("verdict", verdict);
+            if (trip != null) trip.put("acTest", res);
+            Store.saveJson(this, "last-ac.json", res);
+            acText = "A/C test finished. " + verdict;
+            evt("ac_test", "finished: " + level);
+        } catch (Exception e) { acText = "A/C test failed: " + e.getMessage(); }
         setStatus("Logging");
     }
 

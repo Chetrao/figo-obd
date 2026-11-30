@@ -36,7 +36,8 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
-    private TextView status, live, tripT, health, trips, logT;
+    private TextView status, live, tripT, health, trips, logT, acT;
+    private LinearLayout board;
     private Spinner spinner;
     private final List<String> addrs = new ArrayList<>();
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -83,15 +84,34 @@ public class MainActivity extends Activity {
         live.setTypeface(Typeface.MONOSPACE);
         root.addView(live);
 
-        root.addView(heading("Health check"));
-        root.addView(button("Run health check now", v -> {
+        root.addView(heading("3. Tests you can run"));
+        root.addView(button("Run full health check now", v -> {
             if (LoggerService.instance == null) { toast("Start logging first"); return; }
             LoggerService.snapshotRequested = true; toast("Health check requested");
         }));
-        health = text(Store.lastHealth(this), 14, false);
-        root.addView(health);
+        root.addView(button("O2 sensor test (engine warm, 8 seconds)", v -> {
+            if (LoggerService.instance == null) { toast("Start logging first"); return; }
+            LoggerService.o2Requested = true; toast("O2 test requested. Hold about 2,000 rpm for a stronger result.");
+        }));
+        LinearLayout acRow = new LinearLayout(this);
+        acRow.addView(button("A/C test (7 min, parked)", v -> {
+            if (LoggerService.instance == null) { toast("Start logging first"); return; }
+            LoggerService.acCancel = false; LoggerService.acRequested = true; toast("A/C test starting. Follow the steps shown here; you'll hear a beep at each step.");
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
+        acRow.addView(button("Cancel", v -> LoggerService.acCancel = true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(acRow);
+        acT = text("", 17, true);
+        acT.setTextColor(Color.rgb(176, 96, 0));
+        root.addView(acT);
 
-        root.addView(heading("3. Trips and export"));
+        root.addView(heading("4. Health checks you can track"));
+        root.addView(text("Updated from your latest drive and tests. 🟢 healthy · 🟡 keep an eye on · 🔴 needs attention · ⚪ not measured yet. A guide, not a mechanic's diagnosis.", 13, false));
+        board = new LinearLayout(this);
+        board.setOrientation(LinearLayout.VERTICAL);
+        root.addView(board);
+        health = text(Store.lastHealth(this), 13, false);
+
+        root.addView(heading("5. Trips and export"));
         root.addView(button("Export all trips to Downloads (for Claude)", v -> {
             try { toast("Saved " + Store.exportAll(this) + " in Downloads"); } catch (Exception e) { toast("Export failed: " + e.getMessage()); }
         }));
@@ -238,13 +258,35 @@ public class MainActivity extends Activity {
         status.setText("Status: " + (LoggerService.instance == null ? "Not logging" : LoggerService.status));
         live.setText(LoggerService.instance == null ? "" : LoggerService.liveText);
         tripT.setText(LoggerService.tripText);
-        if (!LoggerService.healthText.startsWith("No health")) health.setText(LoggerService.healthText);
+        acT.setText(LoggerService.acText);
+        if (tick % 3 == 0) renderBoard();
         if (tick % 5 == 0) trips.setText(Store.tripsSummary(this));
         String lg = LoggerService.logText();
         int cut = Math.max(0, lg.length() - 3000);
         logT.setText(lg.substring(cut));
         tick++;
         h.postDelayed(this::refresh, 1000);
+    }
+
+    private void renderBoard() {
+        board.removeAllViews();
+        for (HealthBoard.Row r : HealthBoard.build(this)) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(10));
+            bg.setColor(Color.argb(18, 0, 0, 0));
+            card.setBackground(bg);
+            TextView t = text(r.icon() + "  " + r.title, 16, true);
+            TextView v = text(r.verdict, 14, false);
+            TextView a = text(r.about, 12, false);
+            a.setAlpha(0.7f);
+            card.addView(t); card.addView(v); card.addView(a);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(6), 0, dp(6));
+            board.addView(card, lp);
+        }
     }
 
     @Override
