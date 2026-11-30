@@ -157,11 +157,11 @@ public class LoggerService extends Service {
                     BluetoothAdapter ad = getSystemService(BluetoothManager.class).getAdapter();
                     if (ad == null || !ad.isEnabled()) { setStatus("Bluetooth is off"); checkLost(); sleep(10000); continue; }
                     BluetoothDevice d = ad.getRemoteDevice(addr);
-                    setStatus("Looking for scanner…");
+                    setStatus("Connecting to scanner…");
                     elm = new Elm();
                     elm.log = LoggerService::log;
                     try {
-                        ad.cancelDiscovery();
+                        try { ad.cancelDiscovery(); } catch (SecurityException ignored) { /* needs BLUETOOTH_SCAN, not required to connect */ }
                         elm.connect(d);
                     } catch (IOException e) {
                         elm.close(); elm = null;

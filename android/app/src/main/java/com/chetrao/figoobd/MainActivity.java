@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         root.addView(spinner);
         root.addView(button("Refresh list of paired devices", v -> loadDevices()));
 
-        root.addView(heading("2. Logging"));
+        root.addView(heading("2. Start / stop"));
         LinearLayout row = new LinearLayout(this);
         row.addView(button("Start logging", v -> startLogging()), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.addView(button("Stop", v -> { stopService(new Intent(this, LoggerService.class)); toast("Logging stopped"); }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -235,7 +235,7 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        status.setText(LoggerService.instance == null ? "Not logging" : LoggerService.status);
+        status.setText("Status: " + (LoggerService.instance == null ? "Not logging" : LoggerService.status));
         live.setText(LoggerService.instance == null ? "" : LoggerService.liveText);
         tripT.setText(LoggerService.tripText);
         if (!LoggerService.healthText.startsWith("No health")) health.setText(LoggerService.healthText);
