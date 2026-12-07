@@ -1,0 +1,55 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this repo is
+
+Two independent OBD-II car-health loggers that talk to an ELM327 Bluetooth Classic (SPP) adapter:
+
+- **`index.html`**: the original single-file web app ("Figo Health Logger"), served as a GitHub Pages site (`.nojekyll`). It uses the **Web Serial API** (`navigator.serial` with `allowedBluetoothServiceClassIds: [SPP]`), so it runs only in Chromium browsers. It stores settings in `localStorage` (`figoSettings`) and trips in IndexedDB (`figo-obd`). Its HTML, CSS and JS are all inline, with no build step.
+- **`android/`**: the newer native app, **CarPulse** (package `com.chetrao.figoobd`). It's a mix of Java and Kotlin, with a Jetpack Compose UI and support for several cars.
+
+## Safety rule
+
+The app is read-only toward the car. Never send OBD commands that clear codes (Mode 04) or write to the ECU.
+
+## Build
+
+The repo has no Gradle wrapper. CI uses Gradle 8.9 with JDK 17:
+
+```
+cd android
+gradle assembleDebug          # APK goes to android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+- The repo has no tests and no lint config.
+- `versionCode` and `versionName` (`0.3.<n>`) come from the `RUN_NUMBER` env var, which defaults to 1.
+- Both build types are signed with the committed `app/figo-debug.keystore` (password `android`). This keeps the signature the same across CI builds, so phones can install updates over the old version.
+- CI (`.github/workflows/android.yml`) runs on every push that touches `android/**`. It builds the debug APK and replaces `figo-health-logger.apk` on the rolling `app-latest` GitHub release. **A push to main ships the build to users.**
+
+## Android architecture
+
+The app has two layers. A foreground service does all the Bluetooth and OBD work. The Compose UI polls that service's static state; the two don't use binding or events.
+
+- **`Elm.java`** is the raw RFCOMM link. It tries three socket methods in turn: secure, insecure, then reflective `createRfcommSocket(1)`. `send()` writes a command and reads up to the `>` prompt, or returns `"TIMEOUT"`.
+- **`Obd.java`** holds pure-Java OBD parsing and the `PIDS` table (mode 01 PID → name, unit, byte count, decoder lambda). It uses no Android types.
+- **`LoggerService.java`** is the core of the app (about 780 lines). It's a `connectedDevice` foreground service holding a partial wake lock, and it runs a single `"obd"` worker thread (`runLoop`):
+  - It reconnects on link loss, runs `initElm`, then calls `pollCycle` in a loop.
+  - It starts and ends trips automatically: a trip ends after 60 s of engine off or after 3 min without the scanner.
+  - It also runs automatic snapshots, O2 tests, Mode 06 reads, and a guided A/C test. The A/C test is a phased state machine (`AC_SECS`, `AC_SAY`).
+  - It exposes state to the UI through `static volatile` fields (`status`, `liveText`, `liveMap`, `lastMetrics`, …) and a ring-buffer `LOG`.
+  - The UI asks for actions by setting static flags (`snapshotRequested`, `o2Requested`, `acRequested`, `acCancel`), which the worker thread picks up.
+- **`Stat.java`** is a running mean/SD accumulator. The service uses it for health metrics such as idle RPM, fuel trims and voltage. **`HealthBoard.java`** turns those metrics into rows with a verdict level of `ok`, `watch` or `bad`.
+- **`Store.java`** saves each trip as its own JSON file in `filesDir/trips/<id>.json`. It writes atomically (a `.tmp` file, then rename). `buildExport` writes exports to Downloads through MediaStore.
+- **`CarStore.kt`** holds the car profiles (`cars.json`), the fuel log per car (`fills_<carId>.json`), tank-to-tank economy (`tanks`), and trip summaries (cached by file).
+  - **Important:** the service never reads the car profiles. It reads flat SharedPreferences (`"s"`: `addr`, `fuel`, `price`, `disp`, `cal`, `odo`, `carId`, …). `CarStore.sync()` copies the active car into those prefs, so any new per-car setting the service needs must be added to `sync()`.
+  - `migrate()` turns the old single-car prefs into a car profile.
+- **`MainActivity.kt`** contains the whole Compose UI in one file, with five tabs: Home, Trips, Health, Fuel and Garage. It recomposes on a 1 s `tick`, and on `dataVersion` changes that `refresh()` triggers.
+- **`AskClaude.kt`** builds a JSON export plus a ready-made prompt and shares them through `FileProvider` (authority `${applicationId}.files`) to the Claude app (`com.anthropic.claude`, declared in the manifest's `<queries>`). If the Claude app isn't installed, it opens the share chooser instead.
+
+## Conventions
+
+- Bluetooth permissions: the app requests only `BLUETOOTH_CONNECT`, not `BLUETOOTH_SCAN`. The adapter is picked from the phone's paired devices, and `cancelDiscovery()` is wrapped in a `SecurityException` catch. Keep it that way, because a past fix depends on not requiring SCAN.
+- `minSdk` is 29 and `targetSdk` is 34.
+- Prices are shown in rupees and distances in km.
+- Health verdicts are written as plain-English rules of thumb, not diagnoses.
