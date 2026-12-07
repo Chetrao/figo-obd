@@ -232,10 +232,11 @@ The columns listed are the important ones, not the full set. Unless noted otherw
 
 **Migration from today's files:** `LegacyJsonImporter` runs once on the first launch of the new version:
 
-1. Read `cars.json`, `fills_*.json`, `trips/*.json` and `last-metrics.json`.
+1. Read `cars.json`, `fills_*.json`, `trips/*.json` and the `last-*.json` health files. It uses the same parser as Restore from backup (step 2b).
 2. Write them to Room in one transaction per trip.
-3. Mark the import done.
-4. Keep the old files for one release as a backup, then delete them.
+3. Check that the counts in Room match the files: cars, trips, fills, and each trip's sample count.
+4. Mark the import done only if every check passes. If anything fails, the app keeps reading the old JSON files, offers "Export all data", and retries on the next launch. It never deletes or half-replaces data (data safety rule in CLAUDE.md).
+5. Keep the old files for at least one more release after a successful import, then delete them.
 
 The current single-car migration in `CarStore.migrate` runs before this importer.
 
@@ -302,7 +303,7 @@ These follow the skill's security rules.
   - Remove `figo-debug.keystore` from the repo and add `*.keystore` to `.gitignore`. This matches the brief's pending list.
   - Anyone can currently sign an APK with the committed key, and Android would install it as an update that can read everything the app stores.
   - Removing the file doesn't remove it from git history. The old key must be treated as public for good: never use it to sign a release.
-  - Apps installed with the old key won't accept an ordinary update signed with the new key. Android's key rotation (APK Signature Scheme v3) could carry them over, but it isn't worth the effort for a handful of testers when the old key is public. Existing testers uninstall and reinstall once, after exporting their data with the existing export.
+  - Apps installed with the old key won't accept an ordinary update signed with the new key. Android's key rotation (APK Signature Scheme v3) could carry them over, but it isn't worth the effort for a handful of testers when the old key is public. Existing testers export their data, uninstall and reinstall once, then use Restore from backup (step 2b). The data safety rule in CLAUDE.md forbids changing the key without this path.
 - **Brand:** the app name lives only in `strings.xml` (`app_name`) and in one `BrandConfig` constant used for export file names. The `applicationId` (`com.chetrao.figoobd`) stays, because changing it creates a new app on the Play Store. The adaptive icon has no text, as the brief requires.
 
 ---
@@ -469,16 +470,26 @@ The product owner's order (8 Dec 2026) puts user-facing features first. **Every 
 |---|---|---|---|---|
 | 1 | (prerequisite) | `build/toolchain-minimal` | CI builds and tests on every branch but publishes the APK only when run by hand (see the reminder). Gradle wrapper (pinned), version catalog. Add **only what step 2 needs**: KSP, Room 3, coroutines, lifecycle-ViewModel, DataStore, Hilt (Dagger). Raise Kotlin, KSP and AGP only as far as those require. | The big jump (AGP ≥ 9.2, compileSdk 37) waits for step 3a. The skill notes that Compose 1.12, Navigation3 1.2 and androidx.hilt 1.4 are what force it. |
 | 2a | 1 Trip merging | `feature/trip-pause-resume` | `:core:obd` with `TripEngine` (pause/resume, gap setting) and the `ReadOnlyElm` allowlist, with replay tests from the field trips. Still saves to the existing JSON files. | Fixes the split-journey bug on its own. |
-| 2b | 1 Trip merging | `feature/data-foundation` | `:core:model`, `:core:database`, `:core:data`, the JSON importer, ViewModels for the current screens (no visual change), `LiveSession` replacing the static fields | Merge and split need trips in Room. This also moves disk reads off the main thread. |
-| 2c | 1 Trip merging | `feature/trip-merge-split` | Merge with previous, Split here, the one-time "Combine trips less than 10 min apart?" prompt | |
+| 2b | (data safety) | `feature/restore-backup` | **"Restore from backup" in Garage.** It imports a `carpulse-export` JSON file (from Export all data) through the system file picker. It adds cars, fills, trips and the latest health results that aren't already in the app, matched by id. It never deletes or overwrites existing data. Before importing, it shows what it will add ("3 cars, 214 trips, 18 fills") and asks the user to confirm. It reports anything it skipped. **Also fixes Export all data so it includes every car's trips.** Today `Store.buildExport` keeps only the active car's trips when a car is selected, so a multi-car user's backup is incomplete. | Required by the data safety rule in CLAUDE.md. This is the export/restore path that step 2c's database migration and step 7a's signing-key change both rely on. Still uses the JSON storage. Step 2c reuses the same parser for its importer. |
+| 2c | 1 Trip merging | `feature/data-foundation` | `:core:model`, `:core:database`, `:core:data`, the JSON importer, ViewModels for the current screens (no visual change), `LiveSession` replacing the static fields. The importer follows the data safety rule: import first, verify the counts, and keep the old JSON files until the import has succeeded (section 7). | Merge and split need trips in Room. This also moves disk reads off the main thread. |
+| 2d | 1 Trip merging | `feature/trip-merge-split` | Merge with previous, Split here, the one-time "Combine trips less than 10 min apart?" prompt | |
 | 3a | (prerequisite) | `build/toolchain-compose` | AGP ≥ 9.2, compileSdk 37, current Compose and Navigation3, androidx.hilt | Kept separate so a build break is easy to trace. |
 | 3b | 2 Design system | `feature/design-system` | `:core:designsystem` (tokens, components, preview set), Navigation3 with `NavigationSuiteScaffold`, original adaptive icon with a monochrome layer | |
 | 3c | 2 Redesigned screens | `feature/redesign-onboarding` | Onboarding flow and redesigned Home, Trips, Health, Car file and Garage, each with previews | May split per screen if the pull request gets large. |
 | 4 | 3 Customisable dashboard | `feature/dashboard` | `car_pid_support`, knowledge pack, sensor catalogue, dashboard editor, presets | |
 | 5 | 4 A/C & cooling | `feature/ac-cooling-card` | `PassiveAcDetector`, `CoolingWatch`, A/C & cooling card on Home and Health | |
 | 6 | 5 Service history and re-check | `feature/service-recheck` | Service records, Fuelio CSV import, bill attachments, findings → "Sent to workshop" → re-check drive → before/after | Bill photos are stored encrypted (8.3). Documents aren't stored in this step. |
-| 7a | (also pending) Release signing | `build/release-signing` | Private release keystore (made on the owner's laptop, never committed), passwords in GitHub Secrets, CI signs releases, `figo-debug.keystore` removed, `*.keystore` in `.gitignore`. Testers export their data and reinstall once. | Decided: done just before step 7, because step 7 stores an API key. CLAUDE.md is updated afterwards. |
+| 7a | (also pending) Release signing | `build/release-signing` | Private release keystore (made on the owner's laptop, never committed), passwords in GitHub Secrets, CI signs releases, `figo-debug.keystore` removed, `*.keystore` in `.gitignore`. Testers export their data, reinstall once, and use Restore from backup (step 2b). | Decided: done just before step 7, because step 7 stores an API key. Changing the signing key relies on the export/restore path from step 2b (data safety rule). CLAUDE.md is updated afterwards. |
 | 7b | 6 In-app AI chat (BYOK, owner only) | `feature/ai-chat-byok` | `:core:ai` with the `AiGateway` contract (9.2), consent screens, Keystore-backed key storage, chat with Standard and Deep analysis, ₹200 budget with the 80% warning. Check the cost estimates with one real request. | Stores an API key, so it starts only after step 7a is merged. |
+
+**Test data for steps 2b and 2c: the owner's real export.** The owner's own exported data, from real driving in the Figo, is the main test case for both restore and the database migration. Tests import it and check that the following come through unchanged:
+
+- the number of cars, trips and fills
+- each trip's distance, fuel and score
+- the latest health results
+- running the import a second time adds nothing, so there are no duplicates
+
+**The real export must not be committed.** This repo is public, and the export holds the owner's driving history. The file stays on the owner's computer in a git-ignored folder (`android/testdata/private/`). Tests that need it skip with a clear message when it's missing, so CI still passes. A shortened, anonymised copy can be committed later as a permanent fixture, but only after the owner has reviewed it.
 
 **Deferred** (not in the current order):
 
