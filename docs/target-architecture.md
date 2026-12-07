@@ -40,7 +40,7 @@ Your decisions are recorded in section 10.
 | Service, documents, before/after (item 5) | Nothing | New relational data, encrypted files, and reminders that run in the background. |
 | In-app chat (item 6) | `AskClaude.kt` shares a JSON file to the Claude app. | No `INTERNET` permission, no secret storage, no consent record. |
 | Brand can change | `"carpulse-0.3"` is in the code, and the name is in the manifest label. | The name needs to live in one place (section 8). |
-| Release signing (also pending) | The debug keystore and its password are committed. | The repo is public, so anyone can sign an APK that installs over a user's app and reads its data. Release signing is on hold. It must be done before the APK is shared or the app stores documents or an API key (8.3 and section 11). |
+| Release signing (also pending) | The debug keystore and its password are committed. | The repo is public, so anyone can sign an APK that installs over a user's app and reads its data. Release signing is scheduled as step 7a, just before the AI chat. It must also come before the APK is shared or the app stores documents (8.3 and section 11). |
 
 ---
 
@@ -297,7 +297,7 @@ These follow the skill's security rules.
   - `network_security_config` turns cleartext off. In the bring-your-own-key phase it allows only `api.anthropic.com`.
 - **FileProvider** paths are limited to `cache/shared/`.
 - **Logs:** the adapter log never contains AI payloads, keys or document data, and a redaction check runs before it's exported.
-- **Release signing (on hold; must be done before the APK is shared with anyone, or before the app stores documents or an API key; see the reminder in section 11):**
+- **Release signing (step 7a, just before the AI chat. It must also come before the APK is shared with anyone or the app stores documents. See the reminder in section 11.):**
   - Create a private release keystore, keep its passwords in GitHub Secrets, and sign releases in CI.
   - Remove `figo-debug.keystore` from the repo and add `*.keystore` to `.gitignore`. This matches the brief's pending list.
   - Anyone can currently sign an APK with the committed key, and Android would install it as an update that can read everything the app stores.
@@ -347,7 +347,7 @@ API facts as of the claude-api skill's model table (Nov 2026). Check them again 
 | Budget (decided) | **₹200 a month** by default, adjustable in settings. A warning appears at 80% (₹160), and sending is blocked at 100% until the next month or until the user raises the budget. With BYOK the phone enforces the budget. With hosted AI the server enforces it as the Pro plan's quota (section 9.4). |
 | Errors | No internet, an invalid key (401), rate limits (429) and overload each get their own plain-language message. A failed answer is never saved as a reply. |
 
-**Rough cost.** These figures are calculated, not measured. They assume about 6k tokens of context, a 600-word answer and ₹88 to the dollar. Check them with one real request in step 7.
+**Rough cost.** These figures are calculated, not measured. They assume about 6k tokens of context, a 600-word answer and ₹88 to the dollar. Check them with one real request in step 7b.
 
 | Question | Sonnet 5.5 (normal) | Opus 5.5 (Deep analysis) |
 |---|---|---|
@@ -443,10 +443,10 @@ App ── AiGateway ─┬─ AnthropicDirectGateway (BYOK: owner, testers) ─
 | 2 | Database encryption | Encrypt documents, attachment files and the API key in v1. No whole-database encryption. | Enough for now. Revisit when sharing with insurers or dealers arrives. |
 | 3 | AI model and budget | Sonnet 5.5 by default. An optional "Deep analysis" button uses Opus 5.5. Budget ₹200/month, with a warning at 80%. | Explaining car data doesn't need the top model every time, and Sonnet halves the cost. Check the ₹ estimates once with a real request. |
 | 4 | Lost connection | Same pause gap as engine-off. | One rule is simpler for novices, and it fixes the traffic-signal case. |
-| 5 | Repo visibility and signing | The repo is public. Release signing is **on hold** (8 Dec 2026) so user-facing features come first. It must be done before the APK is shared with anyone, or before the app stores documents or an API key. | Anyone can sign an APK with the committed key (8.3). Until signing is done, builds stay on the owner's phone. |
+| 5 | Repo visibility and signing | The repo is public. Release signing is done **just before the AI chat, as step 7a** (8 Dec 2026), so user-facing features come first. It must also come before the APK is shared with anyone or the app stores documents. CI stops publishing the APK automatically in step 1 (approved). | Anyone can sign an APK with the committed key (8.3). Until signing is done, builds stay on the owner's phone. |
 | 6 | Web app | Freeze `index.html`. Only keep the export format compatible. | The Android app is the product. |
 | 7 | AI delivery | BYOK for v1, the owner and early testers. The funded version uses hosted AI in a Pro plan, with RAG over shared knowledge on the server (LangChain + Astra DB). Both sit behind one `AiGateway` (9.2). | A novice won't create an Anthropic Console account and paste in an API key. |
-| 8 | Order of work | Features first: minimal build-tool upgrade → trip merging → design system and redesign with onboarding → dashboard → A/C & cooling → service history and re-check → AI chat (BYOK, owner only). Each item on its own branch with a pull request. | Gets visible value to users sooner. See section 11. |
+| 8 | Order of work | Features first: minimal build-tool upgrade → trip merging → design system and redesign with onboarding → dashboard → A/C & cooling → service history and re-check → release signing → AI chat (BYOK, owner only). Each item on its own branch with a pull request. | Gets visible value to users sooner. See section 11. |
 
 Still open, to decide when the server is built: the embeddings provider (9.4), licensing for manuals (9.4), and Pro plan pricing and quota.
 
@@ -456,14 +456,14 @@ Still open, to decide when the server is built: the embeddings provider (9.4), l
 
 The product owner's order (8 Dec 2026) puts user-facing features first. **Every row is its own branch and its own pull request**, and the app works after each one. Some items need more than one pull request, because merging trips needs the database first.
 
-> **⚠ Reminder: release signing is on hold, not dropped.** Do release signing (8.3) **before** any of these:
+> **⚠ Reminder: release signing is scheduled as step 7a, just before the AI chat.** If plans change, it must still come **before** any of these:
 > - sharing the APK with anyone, including posting it on the `app-latest` release for testers
 > - storing documents in the app
 > - storing an API key in the app
 >
 > Until then, the build is for the owner's own phone only. The committed debug key is public, so anyone can sign an "update" that would be able to read what the app stores.
 >
-> **CI shares the APK today without anyone asking.** `.github/workflows/android.yml` runs on every push that touches `android/**`, on any branch, and publishes the APK to the public `app-latest` release. Every feature branch would publish its build. Step 1 therefore changes CI to build and test on every branch, and to publish a release only when someone runs the workflow by hand.
+> **CI shares the APK today without anyone asking.** `.github/workflows/android.yml` runs on every push that touches `android/**`, on any branch, and publishes the APK to the public `app-latest` release. Every feature branch would publish its build. Step 1 therefore changes CI to build and test on every branch, and to publish a release only when someone runs the workflow by hand. (Approved by the product owner, 8 Dec 2026.)
 
 | Step | Brief item | Branch | What lands | Notes |
 |---|---|---|---|---|
@@ -477,13 +477,13 @@ The product owner's order (8 Dec 2026) puts user-facing features first. **Every 
 | 4 | 3 Customisable dashboard | `feature/dashboard` | `car_pid_support`, knowledge pack, sensor catalogue, dashboard editor, presets | |
 | 5 | 4 A/C & cooling | `feature/ac-cooling-card` | `PassiveAcDetector`, `CoolingWatch`, A/C & cooling card on Home and Health | |
 | 6 | 5 Service history and re-check | `feature/service-recheck` | Service records, Fuelio CSV import, bill attachments, findings → "Sent to workshop" → re-check drive → before/after | Bill photos are stored encrypted (8.3). Documents aren't stored in this step. |
-| 7 | 6 In-app AI chat (BYOK, owner only) | `feature/ai-chat-byok` | `:core:ai` with the `AiGateway` contract (9.2), consent screens, Keystore-backed key storage, chat with Standard and Deep analysis, ₹200 budget with the 80% warning. Check the cost estimates with one real request. | **Stores an API key, so the reminder above applies.** Do release signing before this step is installed. |
+| 7a | (also pending) Release signing | `build/release-signing` | Private release keystore (made on the owner's laptop, never committed), passwords in GitHub Secrets, CI signs releases, `figo-debug.keystore` removed, `*.keystore` in `.gitignore`. Testers export their data and reinstall once. | Decided: done just before step 7, because step 7 stores an API key. CLAUDE.md is updated afterwards. |
+| 7b | 6 In-app AI chat (BYOK, owner only) | `feature/ai-chat-byok` | `:core:ai` with the `AiGateway` contract (9.2), consent screens, Keystore-backed key storage, chat with Standard and Deep analysis, ₹200 budget with the 80% warning. Check the cost estimates with one real request. | Stores an API key, so it starts only after step 7a is merged. |
 
 **Deferred** (not in the current order):
 
 | Item | Why deferred |
 |---|---|
-| Release signing | On hold by decision. See the reminder above. |
 | Document wallet and expiry reminders (rest of brief item 5) | Stores documents, so it needs release signing first. |
 | Maintenance reminders (rest of brief item 5) | Not in the current order. It can follow step 6, since it uses the same service data. |
 | DigiLocker, insurer, FASTag and PUC (brief item 7) | Depends on partnerships, and on the document wallet. |
