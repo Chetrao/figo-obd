@@ -13,6 +13,10 @@ Two independent OBD-II car-health loggers that talk to an ELM327 Bluetooth Class
 
 The app is read-only toward the car. Never send OBD commands that clear codes (Mode 04) or write to the ECU.
 
+## Data safety rule
+
+Never lose user data. Every update must keep existing trips, cars, fills and health history. Data migrations must import old data first and keep the old files until import succeeds. Never change the applicationId or signing key without an export/restore path.
+
 ## Build
 
 The repo has no Gradle wrapper. CI uses Gradle 8.9 with JDK 17:
