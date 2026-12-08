@@ -15,17 +15,23 @@ The app is read-only toward the car. Never send OBD commands that clear codes (M
 
 ## Build
 
-The repo has no Gradle wrapper. CI uses Gradle 8.9 with JDK 17:
+Gradle 9.5.1 wrapper, AGP 9.3.1 (built-in Kotlin, so no `kotlin.android` plugin), Kotlin 2.3.21, versions in `android/gradle/libs.versions.toml`. Needs JDK 17+ (CI uses 21) and an Android SDK with platform 37:
 
 ```
 cd android
-gradle assembleDebug          # APK goes to android/app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug             # APK goes to android/app/build/outputs/apk/debug/app-debug.apk
+./gradlew recordRoborazziDebug      # renders every @Preview to PNG (see below)
 ```
 
-- The repo has no tests and no lint config.
+- Modules: `:app` and `:core:designsystem` (tokens, theme, components, `@ScreenPreviews`/`@ComponentPreviews`, local copies of the Material icons in use).
+- `compileSdk` is 37, `targetSdk` stays 34.
+- **Screenshots:** Roborazzi turns every `@Preview` into a Robolectric test. PNGs go to `android/app/screenshots/` and `android/core/designsystem/screenshots/`. Both are git-ignored; CI uploads them as an artifact. Roborazzi 1.81.0 needs ComposablePreviewScanner **0.9.1** (newer versions crash it). Don't put `/` in a preview name, because it becomes a folder.
+- **Icons:** don't add `material-icons-extended` (it doubled the APK). Copy the icon's source file from that library into `core/designsystem/.../icon/` instead, and import it from there.
+- The new screens under `app/.../ui/` are designs with sample data (`ui/sample/SampleData.kt`), not yet wired. The running UI is still `MainActivity.kt`.
+- No unit tests or lint config yet, apart from the screenshot tests.
 - `versionCode` and `versionName` (`0.3.<n>`) come from the `RUN_NUMBER` env var, which defaults to 1.
 - Both build types are signed with the committed `app/figo-debug.keystore` (password `android`). This keeps the signature the same across CI builds, so phones can install updates over the old version.
-- CI (`.github/workflows/android.yml`) runs on every push that touches `android/**`. It builds the debug APK and replaces `figo-health-logger.apk` on the rolling `app-latest` GitHub release. **A push to main ships the build to users.**
+- CI (`.github/workflows/android.yml`) runs on every push and PR touching `android/**`. It builds the debug APK and screenshots and uploads both as 14-day artifacts. Only a **manual run on main** publishes `figo-health-logger.apk` to the rolling `app-latest` release, which is what users install.
 
 ## Android architecture
 

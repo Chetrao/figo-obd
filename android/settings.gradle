@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "FigoHealthLogger"
 include ':app'
+include ':core:designsystem'

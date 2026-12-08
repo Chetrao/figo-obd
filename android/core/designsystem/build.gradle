@@ -1,0 +1,48 @@
+plugins {
+  alias(libs.plugins.android.library)
+  alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.roborazzi)
+}
+android {
+  namespace 'com.chetrao.figoobd.core.designsystem'
+  compileSdk 37
+  defaultConfig { minSdk 29 }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+  buildFeatures { compose true }
+  testOptions {
+    targetSdk 34
+    unitTests { includeAndroidResources = true }
+  }
+}
+// Component previews become screenshot tests. PNGs land in core/designsystem/screenshots/.
+roborazzi {
+  outputDir.set(file("screenshots"))
+  generateComposePreviewRobolectricTests.enable.set(true)
+  generateComposePreviewRobolectricTests.packages.set(["com.chetrao.figoobd.core.designsystem"])
+  generateComposePreviewRobolectricTests.includePrivatePreviews.set(true)
+}
+tasks.withType(Test).configureEach {
+  systemProperty "robolectric.pixelCopyRenderMode", "hardware"
+  maxHeapSize = "3g"
+}
+dependencies {
+  api platform(libs.androidx.compose.bom)
+  api libs.androidx.compose.ui
+  api libs.androidx.compose.foundation
+  api libs.androidx.compose.material3
+  api libs.androidx.compose.material.icons.core
+  api libs.androidx.compose.ui.tooling.preview
+  debugImplementation libs.androidx.compose.ui.tooling
+  debugImplementation libs.androidx.compose.ui.test.manifest
+
+  testImplementation libs.junit
+  testImplementation libs.robolectric
+  testImplementation libs.roborazzi
+  testImplementation libs.roborazzi.compose
+  testImplementation libs.roborazzi.preview.scanner.support
+  testImplementation libs.composable.preview.scanner
+  testImplementation libs.androidx.compose.ui.test.junit4
+}

@@ -1,0 +1,11 @@
+.claude/settings.local.json
+# Android build outputs and machine-local files
+android/.gradle/
+android/.kotlin/
+**/build/
+android/local.properties
+# The owner's real exported data, used only as a local test case. Never commit (public repo).
+android/testdata/private/
+
+# Screenshot PNGs: render locally with gradlew recordRoborazziDebug; CI attaches them to every run.
+android/**/screenshots/
