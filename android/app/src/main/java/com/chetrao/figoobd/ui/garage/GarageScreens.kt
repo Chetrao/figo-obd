@@ -92,6 +92,12 @@ fun GarageScreen(onSelect: (Tab) -> Unit = {}) {
                     }
                 }
             }
+            fullWidth {
+                Text(
+                    "Version 0.4.0 (build 15) · read-only: never clears codes or writes to the car.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

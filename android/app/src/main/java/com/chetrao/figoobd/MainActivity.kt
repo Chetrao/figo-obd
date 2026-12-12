@@ -432,7 +432,7 @@ fun GarageScreen(version: Int, refresh: () -> Unit) {
             TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide adapter log" else "Show adapter log") }
             if (showLog) Text(LoggerService.logText().takeLast(4000), fontSize = 10.sp)
         }
-        Text("CarPulse ${LoggerService.VERSION} · read-only: never clears codes or writes to the car.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · read-only: never clears codes or writes to the car.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     editing?.let { c -> CarDialog(c, cars.any { it.id == c.id }, { editing = null }, { saved -> CarStore.upsert(ctx, saved); if (cars.isEmpty()) CarStore.setActive(ctx, saved.id); editing = null; refresh() }, { CarStore.delete(ctx, c.id); editing = null; refresh() }) }
 }

@@ -1,0 +1,19 @@
+name: Feature idea
+description: Something new the app should do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve?
+      description: Describe it from the car owner's side, e.g. "I can't tell if my battery is getting weak."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the app do?
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else (examples, screenshots of other apps, links)

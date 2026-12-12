@@ -33,9 +33,24 @@ cd android
 - **Icons:** don't add `material-icons-extended` (it doubled the APK). Copy the icon's source file from that library into `core/designsystem/.../icon/` instead, and import it from there.
 - The new screens under `app/.../ui/` are designs with sample data (`ui/sample/SampleData.kt`), not yet wired. The running UI is still `MainActivity.kt`.
 - No unit tests or lint config yet, apart from the screenshot tests.
-- `versionCode` and `versionName` (`0.3.<n>`) come from the `RUN_NUMBER` env var, which defaults to 1.
+- `versionName` comes from `appVersionName` in `android/gradle.properties`. Builds get a `-test.<run>` suffix unless `RELEASE_BUILD=true`, which only the publish run sets. `versionCode` is the CI run number (`RUN_NUMBER`, default 1), so it always goes up. The app shows both at the bottom of the Garage tab.
+- `LoggerService.VERSION` (`carpulse-0.3`) is the **data-format** marker written into every trip file and export. It is not the app version: don't change it without a migration.
 - Both build types are signed with the committed `app/figo-debug.keystore` (password `android`). This keeps the signature the same across CI builds, so phones can install updates over the old version.
-- CI (`.github/workflows/android.yml`) runs on every push and PR touching `android/**`. It builds the debug APK and screenshots and uploads both as 14-day artifacts. Only a **manual run on main** publishes `figo-health-logger.apk` to the rolling `app-latest` release, which is what users install.
+- CI (`.github/workflows/android.yml`) runs on every push and PR touching `android/**`. It builds a test APK and screenshots and uploads both as 14-day artifacts. Only a **manual run on main** publishes (see below).
+
+## How to release
+
+Branches are for work in progress; **tags and GitHub releases are the versions**. Numbering is `0.MINOR.PATCH`: MINOR for new features, PATCH for fixes only.
+
+1. Merge the feature or fix PRs to main.
+2. In a PR, set `appVersionName` in `android/gradle.properties` to the new version (e.g. `0.4.1`) and merge it.
+3. Actions → **Build Android app** → **Run workflow** on main (or `gh workflow run android.yml --ref main`). It:
+   - stops if tag `v<version>` already exists;
+   - builds with the plain version name;
+   - creates tag and release `v<version>` with `figo-health-logger-v<version>.apk` and auto-generated notes from the merged PRs;
+   - updates the `app-latest` download that users install from.
+4. Install over the old app. **Never uninstall first: that deletes the user's data.**
+5. Report problems as GitHub Issues with the **Bug or problem** form, which asks for the version.
 
 ## Android architecture
 

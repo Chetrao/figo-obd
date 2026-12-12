@@ -1,8 +1,11 @@
 name: Build Android app
-# Every push and pull request: build the debug APK, render screenshots, and attach both
-# as downloadable artifacts (kept 14 days). Nothing reaches users from these runs.
-# Publishing to the public "app-latest" release happens only when someone runs this
-# workflow by hand (Actions → Build Android app → Run workflow) on main.
+# Every push and pull request: build a TEST APK (version like 0.4.0-test.17) and render
+# screenshots, attached as downloadable artifacts for 14 days. Nothing reaches users.
+#
+# Publishing a version: Actions → Build Android app → Run workflow (branch: main).
+# That builds the version in android/gradle.properties (appVersionName), tags the commit
+# v<version>, creates a GitHub release with the APK and notes, and updates "app-latest".
+# It refuses to run if that version was already published: bump appVersionName first.
 on:
   push:
     paths: ['android/**', '.github/workflows/android.yml']
@@ -11,11 +14,30 @@ on:
   workflow_dispatch: {}
 permissions:
   contents: read
+env:
+  # True only for a manual run on main: that's the one that becomes a published version.
+  RELEASE_BUILD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - name: Read app version
+        id: version
+        run: |
+          v=$(grep -E '^appVersionName=' android/gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "App version: $v (release build: $RELEASE_BUILD)"
+      - name: Stop if this version was already published
+        if: env.RELEASE_BUILD == 'true'
+        run: |
+          v=${{ steps.version.outputs.version }}
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
+            echo "::error::v$v is already published. Bump appVersionName in android/gradle.properties (e.g. to the next PATCH or MINOR), merge that, then run again."
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,13 +76,24 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: figo-health-logger-debug-${{ github.run_number }}
-      - name: Publish to the "app-latest" release
+      - name: Name the APK after the version
+        run: cp figo-health-logger.apk "figo-health-logger-v${{ needs.build.outputs.version }}.apk"
+      - name: Create release v${{ needs.build.outputs.version }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: v${{ needs.build.outputs.version }}
+          generate_release_notes: true
+          make_latest: false
+          files: figo-health-logger-v${{ needs.build.outputs.version }}.apk
+      - name: Update the "app-latest" download
         uses: softprops/action-gh-release@v2
         with:
           tag_name: app-latest
           name: Figo Health Logger app (latest build)
           body: |
-            Download figo-health-logger.apk on your Android phone and install it.
-            Build ${{ github.run_number }} from commit ${{ github.sha }}.
+            Version ${{ needs.build.outputs.version }}. Download figo-health-logger.apk on your Android phone and install it over the old app (don't uninstall first, that deletes your data).
+            What changed: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.build.outputs.version }}
           files: figo-health-logger.apk
           make_latest: true
