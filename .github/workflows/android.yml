@@ -1,10 +1,16 @@
 name: Build Android app
+# Every push and pull request: build the debug APK, render screenshots, and attach both
+# as downloadable artifacts (kept 14 days). Nothing reaches users from these runs.
+# Publishing to the public "app-latest" release happens only when someone runs this
+# workflow by hand (Actions → Build Android app → Run workflow) on main.
 on:
   push:
     paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch: {}
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,17 +19,41 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Build APK
+      - name: Build APK and render screenshots
         working-directory: android
         env:
           RUN_NUMBER: ${{ github.run_number }}
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: ./gradlew assembleDebug recordRoborazziDebug --no-daemon --stacktrace
       - name: Rename APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk figo-health-logger.apk
+      - name: Upload APK for testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: figo-health-logger-debug-${{ github.run_number }}
+          path: figo-health-logger.apk
+          retention-days: 14
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ github.run_number }}
+          path: |
+            android/app/screenshots/
+            android/core/designsystem/screenshots/
+          retention-days: 14
+
+  publish:
+    # Manual only, and only from main.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: figo-health-logger-debug-${{ github.run_number }}
       - name: Publish to the "app-latest" release
         uses: softprops/action-gh-release@v2
         with:

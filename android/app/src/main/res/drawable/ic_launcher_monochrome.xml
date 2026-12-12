@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ themed icon: one colour, the check is cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="54" android:pivotY="54" android:translateY="-4.05">
+    <path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="M40,36H68Q72,36 73.5,39.5L80,51Q86,52 86,58V70Q86,74 82,74H80V79Q80,81 78,81H72Q70,81 70,79V74H38V79Q38,81 36,81H30Q28,81 28,79V74H26Q22,74 22,70V58Q22,52 28,51L34.5,39.5Q36,36 40,36ZM41,41H67L72.5,50H35.5ZM27,61a4,4 0,1 0,8 0a4,4 0,1 0,-8 0ZM73,61a4,4 0,1 0,8 0a4,4 0,1 0,-8 0ZM45,62.5L49.5,58L53,61.5L60.5,54L65,58.5L53,70.5Z" />
+  </group>
+</vector>
