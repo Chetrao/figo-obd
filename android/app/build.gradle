@@ -4,6 +4,10 @@ plugins {
   alias(libs.plugins.roborazzi)
 }
 def run = (System.getenv("RUN_NUMBER") ?: "1").toInteger()
+// Published builds (manual CI run on main) get the plain version, e.g. 0.4.0.
+// Every other build is marked as a test build, e.g. 0.4.0-test.17, so it can't be mistaken for a release.
+def appVersion = providers.gradleProperty("appVersionName").get()
+def releaseBuild = System.getenv("RELEASE_BUILD") == "true"
 android {
   namespace 'com.chetrao.figoobd'
   compileSdk 37
@@ -12,7 +16,7 @@ android {
     minSdk 29
     targetSdk 34
     versionCode run
-    versionName "0.3." + run
+    versionName releaseBuild ? appVersion : "${appVersion}-test.${run}"
   }
   signingConfigs {
     fixed {
@@ -30,7 +34,7 @@ android {
     sourceCompatibility JavaVersion.VERSION_17
     targetCompatibility JavaVersion.VERSION_17
   }
-  buildFeatures { compose true }
+  buildFeatures { compose true; buildConfig true }
   testOptions { unitTests { includeAndroidResources = true } }
 }
 // Every @Preview in the app becomes a screenshot test. PNGs land in app/screenshots/.

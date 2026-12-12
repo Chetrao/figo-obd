@@ -1,0 +1,67 @@
+name: Bug or problem
+description: Something in the app didn't work or looked wrong.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Garage tab, bottom of the screen, e.g. "0.4.0 (build 15)".
+      placeholder: 0.4.0 (build 15)
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: OnePlus Nord 2, Android 13
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where in the app?
+      options:
+        - Home
+        - Trips
+        - Health / tests
+        - Fuel / Car file
+        - Garage / settings
+        - Adapter connection
+        - Trip recording in the background
+        - Install or update
+        - Other
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Steps, in order. Include whether the engine was running and the adapter connected.
+      placeholder: |
+        1. Started the engine, adapter plugged in
+        2. Opened Trips
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or adapter log
+      description: Drag screenshots here. For connection problems, attach the adapter log (Garage → Save adapter log). Don't attach your full data export; this repo is public.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How bad is it?
+      options:
+        - Blocks me (app crashes, data missing, trip not recorded)
+        - Annoying but I can work around it
+        - Small (wording, layout, colour)
+    validations:
+      required: true
