@@ -46,9 +46,9 @@ import com.chetrao.figoobd.ui.shell.DetailShell
 import com.chetrao.figoobd.ui.shell.ScreenPreview
 import com.chetrao.figoobd.ui.shell.Tab
 
-/** Garage: your cars, the adapter, and settings. */
+/** Design with settings not built yet (trip gap, units, AI, restore), shown in previews only. */
 @Composable
-fun GarageScreen(onSelect: (Tab) -> Unit = {}) {
+private fun GarageDesign(onSelect: (Tab) -> Unit = {}) {
     AppShell(Tab.Garage, "Garage", onSelect = onSelect) { m ->
         AdaptiveGrid(m, minCell = 360.dp) {
             fullWidth { SectionHeader("Your cars", actionLabel = "Add car") }
@@ -237,7 +237,7 @@ fun RestoreScreen(onBack: () -> Unit = {}) {
 
 @ScreenPreviews
 @Composable
-private fun GaragePreview() = ScreenPreview { GarageScreen() }
+private fun GarageDesignPreview() = ScreenPreview { GarageDesign() }
 
 @ScreenPreviews
 @Composable

@@ -471,6 +471,8 @@ The product owner's order (8 Dec 2026) puts user-facing features first. **Every 
 >
 > Note: on a public repo, any signed-in GitHub user can download a run's artifacts. That's acceptable for test builds that don't store documents or API keys. Until step 7a, every build is signed with the public debug key.
 
+**Change of order (12 Dec 2026).** Steps 1, 3a and 3b are done. The product owner asked to see the redesign working on their own data before trip merging. So a first part of step 3c comes next, ahead of step 2: branch `feature/redesign-current-data`, released as **v0.4.0**. It connects the redesigned Home, Trips, Health, Car file (fuel) and Garage to the existing JSON files through one bridge file (`AppBridge.kt`), and loads them off the main thread. File formats, the logging service and every existing feature stay the same. It does not yet add ViewModels, Navigation3 or onboarding; those stay in steps 2c and 3c. Service history, documents, the dashboard editor and AI chat are still previews only.
+
 | Step | Brief item | Branch | What lands | Notes |
 |---|---|---|---|---|
 | 1 | (prerequisite) | `build/toolchain-minimal` | CI builds and tests on every branch and pull request and uploads the debug APK as a 14-day workflow artifact. It publishes to `app-latest` only when run by hand (see the reminder). Gradle wrapper (pinned), version catalog. Add **only what step 2 needs**: KSP, Room 3, coroutines, lifecycle-ViewModel, DataStore, Hilt (Dagger). Raise Kotlin, KSP and AGP only as far as those require. | The big jump (AGP ≥ 9.2, compileSdk 37) waits for step 3a. The skill notes that Compose 1.12, Navigation3 1.2 and androidx.hilt 1.4 are what force it. |
@@ -480,7 +482,7 @@ The product owner's order (8 Dec 2026) puts user-facing features first. **Every 
 | 2d | 1 Trip merging | `feature/trip-merge-split` | Merge with previous, Split here, the one-time "Combine trips less than 10 min apart?" prompt | |
 | 3a | (prerequisite) | `build/toolchain-compose` | AGP ≥ 9.2, compileSdk 37, current Compose and Navigation3, androidx.hilt | Kept separate so a build break is easy to trace. |
 | 3b | 2 Design system | `feature/design-system` | `:core:designsystem` (tokens, components, preview set), Navigation3 with `NavigationSuiteScaffold`, original adaptive icon with a monochrome layer | |
-| 3c | 2 Redesigned screens | `feature/redesign-onboarding` | Onboarding flow and redesigned Home, Trips, Health, Car file and Garage, each with previews | May split per screen if the pull request gets large. |
+| 3c | 2 Redesigned screens | `feature/redesign-onboarding` | Onboarding flow and redesigned Home, Trips, Health, Car file and Garage, each with previews | May split per screen if the pull request gets large. The first part shipped early as `feature/redesign-current-data` (see the change of order above). |
 | 4 | 3 Customisable dashboard | `feature/dashboard` | `car_pid_support`, knowledge pack, sensor catalogue, dashboard editor, presets | |
 | 5 | 4 A/C & cooling | `feature/ac-cooling-card` | `PassiveAcDetector`, `CoolingWatch`, A/C & cooling card on Home and Health | |
 | 6 | 5 Service history and re-check | `feature/service-recheck` | Service records, Fuelio CSV import, bill attachments, findings → "Sent to workshop" → re-check drive → before/after | Bill photos are stored encrypted (8.3). Documents aren't stored in this step. |
