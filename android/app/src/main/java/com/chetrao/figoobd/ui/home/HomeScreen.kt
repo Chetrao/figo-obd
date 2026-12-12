@@ -6,14 +6,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import com.chetrao.figoobd.core.designsystem.icon.outlined.AutoAwesome
-import com.chetrao.figoobd.core.designsystem.icon.outlined.BatteryChargingFull
-import com.chetrao.figoobd.core.designsystem.icon.outlined.LocalGasStation
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,96 +27,128 @@ import com.chetrao.figoobd.core.designsystem.component.ScoreRing
 import com.chetrao.figoobd.core.designsystem.component.SectionHeader
 import com.chetrao.figoobd.core.designsystem.component.Status
 import com.chetrao.figoobd.core.designsystem.component.StatusBadge
-import com.chetrao.figoobd.core.designsystem.component.StatusCard
 import com.chetrao.figoobd.core.designsystem.component.fullWidth
+import com.chetrao.figoobd.core.designsystem.icon.outlined.AutoAwesome
 import com.chetrao.figoobd.core.designsystem.preview.ScreenPreviews
 import com.chetrao.figoobd.ui.cooling.AcCoolingCard
-import com.chetrao.figoobd.ui.cooling.AcCoolingState
-import com.chetrao.figoobd.ui.cooling.sampleAcCooling
-import com.chetrao.figoobd.ui.dashboard.DashboardWidgets
-import com.chetrao.figoobd.ui.dashboard.Widget
-import com.chetrao.figoobd.ui.dashboard.simplePreset
+import com.chetrao.figoobd.ui.cooling.acCoolingFrom
+import com.chetrao.figoobd.ui.health.CheckCard
+import com.chetrao.figoobd.ui.model.CheckItem
+import com.chetrao.figoobd.ui.model.Fmt
+import com.chetrao.figoobd.ui.model.HealthSummary
+import com.chetrao.figoobd.ui.model.LiveData
+import com.chetrao.figoobd.ui.model.TripItem
+import com.chetrao.figoobd.ui.sample.Sample
 import com.chetrao.figoobd.ui.shell.AppShell
 import com.chetrao.figoobd.ui.shell.ScreenPreview
 import com.chetrao.figoobd.ui.shell.Tab
 import com.chetrao.figoobd.ui.trips.TripCard
-import com.chetrao.figoobd.ui.sample.Sample
 
 data class HomeState(
     val car: String,
-    val score: Int?,
-    val scoreStatus: Status,
-    val verdict: String,
-    val verdictDetail: String,
-    val lastCheck: String,
-    val driving: Boolean,
-    val adapterConnected: Boolean,
-    val widgets: List<Widget>,
-    val acCooling: AcCoolingState,
+    val carDetail: String,
+    val adapterPicked: Boolean,
+    val live: LiveData,
+    val health: HealthSummary,
+    val checks: List<CheckItem>,
+    val lastTrip: TripItem?,
 )
 
-val sampleHome = HomeState(
-    car = Sample.CAR, score = 82, scoreStatus = Status.Good,
-    verdict = "Your car is mostly fine",
-    verdictDetail = "2 things to keep an eye on: cooling at idle and fuel mixture.",
-    lastCheck = "Checked today, 6:42 pm", driving = false, adapterConnected = true,
-    widgets = simplePreset, acCooling = sampleAcCooling,
+data class HomeActions(
+    val onStart: () -> Unit = {},
+    val onStop: () -> Unit = {},
+    val onFullCheck: () -> Unit = {},
+    val onAcTest: () -> Unit = {},
+    val onPickAdapter: () -> Unit = {},
+    val onOpenTrip: (TripItem) -> Unit = {},
+    val onAskClaude: () -> Unit = {},
 )
 
 @Composable
-fun HomeScreen(state: HomeState, onSelect: (Tab) -> Unit = {}) {
+fun HomeScreen(state: HomeState, actions: HomeActions = HomeActions(), onSelect: (Tab) -> Unit = {}) {
+    val live = state.live
     AppShell(
-        Tab.Home, state.car, subtitle = if (state.adapterConnected) "Adapter connected" else "Adapter not connected",
-        onSelect = onSelect,
-        actions = {
-            IconButton(onClick = {}) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Ask about my car") }
-            IconButton(onClick = {}) { Icon(Icons.Outlined.Settings, contentDescription = "Settings") }
-        },
+        Tab.Home, state.car, subtitle = state.carDetail, onSelect = onSelect,
+        actions = { IconButton(onClick = actions.onAskClaude) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Ask Claude about my car") } },
     ) { m ->
         AdaptiveGrid(m, minCell = 420.dp) {
-            if (state.driving) {
+            if (live.engineOn) {
                 fullWidth {
                     LiveStrip(
-                        listOf(LiveValue("Speed", "42", "km/h"), LiveValue("Coolant", "96", "°C"), LiveValue("Battery", "14.1", "V"), LiveValue("Mileage", "15.8", "km/L")),
-                        statusText = "Driving · trip started 6:42 pm",
+                        listOf(
+                            LiveValue("Speed", Fmt.n0(live.speed), "km/h"), LiveValue("Engine", Fmt.n0(live.rpm), "rpm"),
+                            LiveValue("Coolant", Fmt.n0(live.coolant), "°C"), LiveValue("Battery", Fmt.n1(live.volts), "V"),
+                        ),
+                        statusText = "Driving · ${Fmt.n1(live.tripKm)} km · ${Fmt.rupees(live.tripCost)} · ${Fmt.minutes(live.tripMinutes)}",
                     )
                 }
             }
-            item { HealthHero(state) }
-            item {
-                NextActionCard(
-                    title = "Check the radiator fan",
-                    body = "The engine got hot while standing still. With the A/C on at idle, the fan behind the radiator should spin.",
-                    actionLabel = "How to check", onAction = {},
-                )
+            item { LoggingCard(live, state.adapterPicked, actions) }
+            item { HealthHero(state.health, live.logging, actions.onFullCheck) }
+            nextAction(state, actions, onSelect)?.let { (title, body, label, go) ->
+                fullWidth { NextActionCard(title, body, label, go) }
             }
-            fullWidth { SectionHeader("Your dashboard", actionLabel = "Edit") }
-            fullWidth { DashboardWidgets(state.widgets) }
-            fullWidth { SectionHeader("Car health", actionLabel = "All checks") }
-            item { AcCoolingCard(state.acCooling) }
-            item {
-                StatusCard(
-                    "Engine", Icons.Outlined.Settings, Status.Good,
-                    "No fault codes. Idle is steady.", onInfo = {},
-                )
+            fullWidth { SectionHeader("Car health", actionLabel = "All checks", onAction = { onSelect(Tab.Health) }) }
+            item { AcCoolingCard(acCoolingFrom(state.checks), onOpen = { onSelect(Tab.Health) }, onRunTest = actions.onAcTest) }
+            topChecks(state.checks).forEach { c -> item(key = c.key) { CheckCard(c, onInfo = { onSelect(Tab.Health) }) } }
+            if (state.lastTrip != null) {
+                fullWidth { SectionHeader("Last journey", actionLabel = "All trips", onAction = { onSelect(Tab.Trips) }) }
+                item { TripCard(state.lastTrip, onClick = { actions.onOpenTrip(state.lastTrip) }) }
             }
-            item {
-                StatusCard("Battery", Icons.Outlined.BatteryChargingFull, Status.Good, "Charging normally at 14.1 V.", onInfo = {})
+        }
+    }
+}
+
+/** The three checks worth showing on Home: problems first, then the basics. */
+private fun topChecks(checks: List<CheckItem>): List<CheckItem> {
+    val rest = checks.filter { it.key != "cooling" && it.key != "ac" }
+    val order = listOf(Status.Bad, Status.Watch, Status.Good, Status.Unknown)
+    return rest.sortedBy { order.indexOf(it.status) }.take(3)
+}
+
+private data class Next(val title: String, val body: String, val label: String, val go: () -> Unit)
+
+private fun nextAction(s: HomeState, a: HomeActions, onSelect: (Tab) -> Unit): Next? {
+    if (!s.adapterPicked) return Next(
+        "Pick your adapter", "Pair the OBD adapter in your phone's Bluetooth settings (PIN 1234 or 0000), then choose it for this car.",
+        "Choose adapter", a.onPickAdapter,
+    )
+    if (!s.live.logging) return Next(
+        "Switch on logging", "Leave it on. It finds the adapter and records every drive by itself, even with the screen off.",
+        "Start logging", a.onStart,
+    )
+    val worst = s.checks.firstOrNull { it.status == Status.Bad } ?: s.checks.firstOrNull { it.status == Status.Watch } ?: return null
+    return Next(worst.title.substringBefore(" ("), worst.verdict, "See details") { onSelect(Tab.Health) }
+}
+
+@Composable
+private fun LoggingCard(live: LiveData, adapterPicked: Boolean, a: HomeActions) {
+    val status = when {
+        !live.logging -> Status.Unknown
+        live.statusText == "Logging" -> Status.Good
+        else -> Status.Watch
+    }
+    PlainCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Logging", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                StatusBadge(status, label = live.statusText)
             }
-            item {
-                StatusCard(
-                    "Fuel economy", Icons.Outlined.LocalGasStation, Status.Good,
-                    "15.8 km/L this week. Normal for this car.", onInfo = {},
-                )
+            Text(
+                if (live.logging) "Records every drive by itself, even with the screen off. Stop it only if you need the adapter for something else."
+                else "Off. Switch it on and leave it on: it connects to the adapter whenever the car is running.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (live.logging) OutlinedButton(onClick = a.onStop) { Text("Stop logging") }
+                else Button(onClick = a.onStart, enabled = adapterPicked) { Text("Start logging") }
             }
-            fullWidth { SectionHeader("Last journey", actionLabel = "All trips") }
-            item { TripCard(Sample.trips.first()) }
         }
     }
 }
 
 @Composable
-private fun HealthHero(state: HomeState) {
+private fun HealthHero(h: HealthSummary, logging: Boolean, onFullCheck: () -> Unit) {
     PlainCard {
         FlowRow(
             Modifier.padding(20.dp),
@@ -126,17 +156,23 @@ private fun HealthHero(state: HomeState) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            ScoreRing(state.score, state.scoreStatus, size = 132.dp)
+            ScoreRing(h.score, h.status, size = 132.dp)
             Column(Modifier.weight(1f, fill = false).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusBadge(state.scoreStatus)
-                Text(state.verdict, style = MaterialTheme.typography.headlineSmall)
-                Text(state.verdictDetail, style = MaterialTheme.typography.bodyMedium)
-                Text(state.lastCheck, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row { AssistChip(onClick = {}, label = { Text("Run full check") }) }
+                StatusBadge(h.status)
+                Text(h.verdict, style = MaterialTheme.typography.headlineSmall)
+                Text(h.detail, style = MaterialTheme.typography.bodyMedium)
+                Text(h.lastCheck, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (logging) Row { AssistChip(onClick = onFullCheck, label = { Text("Run full check") }) }
             }
         }
     }
 }
+
+private val sampleHome = HomeState(
+    car = Sample.CAR, carDetail = "84,250 km · Petrol · 1.2 L", adapterPicked = true,
+    live = Sample.liveOff.copy(logging = true, statusText = "Waiting for the car"),
+    health = Sample.summary, checks = Sample.checkItems, lastTrip = Sample.tripItems.first(),
+)
 
 @ScreenPreviews
 @Composable
@@ -144,17 +180,15 @@ private fun HomePreview() = ScreenPreview { HomeScreen(sampleHome) }
 
 @Preview(name = "driving", device = "spec:width=360dp,height=3000dp,dpi=420")
 @Composable
-private fun HomeDrivingPreview() = ScreenPreview { HomeScreen(sampleHome.copy(driving = true)) }
+private fun HomeDrivingPreview() = ScreenPreview { HomeScreen(sampleHome.copy(live = Sample.liveDriving)) }
 
-@Preview(name = "no adapter, first day", device = "spec:width=360dp,height=900dp,dpi=420")
+@Preview(name = "no adapter, first day", device = "spec:width=360dp,height=1800dp,dpi=420")
 @Composable
 private fun HomeEmptyPreview() = ScreenPreview {
     HomeScreen(
         sampleHome.copy(
-            score = null, scoreStatus = Status.Unknown, verdict = "No health check yet",
-            verdictDetail = "Plug in the adapter and start the engine. The first check takes about 2 minutes.",
-            lastCheck = "Never checked", adapterConnected = false,
-            widgets = simplePreset.map { it.copy(value = "--", status = null, caption = "Waiting for data") },
+            adapterPicked = false, live = Sample.liveOff, health = Sample.noSummary, lastTrip = null,
+            checks = Sample.checkItems.map { it.copy(status = Status.Unknown, statusLabel = null) },
         ),
     )
 }

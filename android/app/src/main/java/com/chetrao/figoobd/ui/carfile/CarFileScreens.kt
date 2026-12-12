@@ -58,9 +58,9 @@ import com.chetrao.figoobd.ui.shell.Tab
 
 enum class CarFileSection(val label: String) { Service("Service"), Documents("Documents"), Fuel("Fuel") }
 
-/** Car file tab: service history, document wallet and fuel log in one place. */
+/** Design for the parts not built yet (service history, documents), shown in previews only. */
 @Composable
-fun CarFileScreen(section: CarFileSection, onSelect: (Tab) -> Unit = {}) {
+private fun CarFileDesign(section: CarFileSection, onSelect: (Tab) -> Unit = {}) {
     AppShell(Tab.CarFile, "Car file", subtitle = Sample.CAR, onSelect = onSelect) { m ->
         AdaptiveGrid(m, minCell = 340.dp) {
             fullWidth {
@@ -73,7 +73,7 @@ fun CarFileScreen(section: CarFileSection, onSelect: (Tab) -> Unit = {}) {
             when (section) {
                 CarFileSection.Service -> serviceSection()
                 CarFileSection.Documents -> documentsSection()
-                CarFileSection.Fuel -> fuelSection()
+                CarFileSection.Fuel -> {}
             }
         }
     }
@@ -174,33 +174,6 @@ private fun DocCard(d: Sample.Doc, icon: ImageVector) {
                 Text(if (d.expiry != null) "${d.detail} ${d.expiry}" else d.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             StatusBadge(d.status, label = if (d.status == Status.Good) "OK" else d.note)
-        }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.grid.LazyGridScope.fuelSection() {
-    fullWidth {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricTile("Tank to tank", "15.6", "km/L", Modifier.weight(1f), status = Status.Good, caption = "Last full tank")
-            MetricTile("This month", "₹6,005", "", Modifier.weight(1f), caption = "58.5 L")
-        }
-    }
-    fullWidth { SectionHeader("Fill-ups", actionLabel = "Add fill-up") }
-    Sample.fills.forEach { f ->
-        item {
-            PlainCard {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Receipt, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                        Text("${f.date} · ${f.litres} L", style = MaterialTheme.typography.titleSmall)
-                        Text(f.odo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("₹%,d".format(f.rupees), style = MaterialTheme.typography.titleSmall)
-                        Text(f.kmpl?.let { "$it km/L" } ?: "Partial fill", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
         }
     }
 }
@@ -318,15 +291,11 @@ private fun Cell(text: String, status: Status, modifier: Modifier) {
 
 @ScreenPreviews
 @Composable
-private fun CarFileServicePreview() = ScreenPreview { CarFileScreen(CarFileSection.Service) }
+private fun CarFileServicePreview() = ScreenPreview { CarFileDesign(CarFileSection.Service) }
 
 @ScreenPreviews
 @Composable
-private fun CarFileDocumentsPreview() = ScreenPreview { CarFileScreen(CarFileSection.Documents) }
-
-@ScreenPreviews
-@Composable
-private fun CarFileFuelPreview() = ScreenPreview { CarFileScreen(CarFileSection.Fuel) }
+private fun CarFileDocumentsPreview() = ScreenPreview { CarFileDesign(CarFileSection.Documents) }
 
 @ScreenPreviews
 @Composable
