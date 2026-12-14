@@ -139,7 +139,12 @@ fun CarPulseApp() {
         else AppBridge.startLogging(ctx, car)?.let { toast(ctx, it) }
         refresh()
     }
-    val askClaude: (Int, String) -> Unit = { days, what -> AppBridge.askClaude(ctx, days, what) }
+    var reportDays by rememberSaveable(car.id) { mutableStateOf<Int?>(null) }
+    reportDays?.let { days ->
+        BackHandler { reportDays = null }
+        TripAnalysisScreen(car, days) { reportDays = null }
+        return
+    }
 
     val trip = openTrip?.let { id -> d.trips.firstOrNull { it.id == id } }
     if (trip != null) {
@@ -160,7 +165,7 @@ fun CarPulseApp() {
                 onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
                 onPickAdapter = { editing = car },
                 onOpenTrip = { openTrip = it.id },
-                onAskClaude = { askClaude(7, "the last 7 days") },
+                onAnalyze = { reportDays = 7 },
             ),
             select,
         )
@@ -172,7 +177,7 @@ fun CarPulseApp() {
                 onO2Test = { if (needLogging()) { AppBridge.requestO2Test(); toast(ctx, "O2 test: hold about 2,000 rpm for 8 seconds") } },
                 onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
                 onCancelTest = { AppBridge.cancelAcTest() },
-                onAskClaude = askClaude,
+                onAnalyze = { reportDays = it },
             ),
             select,
         )
