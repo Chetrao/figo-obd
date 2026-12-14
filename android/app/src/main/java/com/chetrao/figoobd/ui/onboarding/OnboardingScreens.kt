@@ -92,8 +92,10 @@ private fun StepFrame(
 }
 
 @Composable
-fun WelcomeStep(primary: String = "Get started", onPrimary: () -> Unit = {}) = StepFrame(1, "Know how your car is doing", primary, onPrimary = onPrimary) {
+fun WelcomeStep(primary: String = "Get started", restore: (() -> Unit)? = null, demo: (() -> Unit)? = null, onPrimary: () -> Unit = {}) = StepFrame(1, "Know how your car is doing", primary, onPrimary = onPrimary) {
     BrandMark(size = 96.dp)
+    restore?.let { TextButton(it) { Text("Restore a backup") } }
+    demo?.let { TextButton(it) { Text("Explore capstone demo") } }
     Text("A small plug-in adapter reads your car's own sensors. We turn that into plain answers:", style = MaterialTheme.typography.bodyLarge)
     listOf(
         "Is my car OK? Green, amber or red, in one sentence.",

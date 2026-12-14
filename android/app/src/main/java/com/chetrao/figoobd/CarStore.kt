@@ -14,6 +14,7 @@ data class Car(
     val name: String = "",
     val make: String = "",
     val model: String = "",
+    val category: String = "Car",
     val year: Int = 2015,
     val fuel: String = "Petrol",
     val engineL: Double = 1.2,
@@ -27,13 +28,13 @@ data class Car(
     val label: String get() = name.ifBlank { listOf(make, model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "My car" } }
 
     fun toJson(): JSONObject = JSONObject()
-        .put("id", id).put("name", name).put("make", make).put("model", model).put("year", year)
+        .put("id", id).put("name", name).put("make", make).put("model", model).put("category", category).put("year", year)
         .put("fuel", fuel).put("engineL", engineL).put("tankL", tankL).put("price", price)
         .put("odoBase", odoBase).put("odoBaseTime", odoBaseTime).put("adapter", adapter).put("cal", cal)
 
     companion object {
         fun from(o: JSONObject) = Car(
-            id = o.optString("id"), name = o.optString("name"), make = o.optString("make"), model = o.optString("model"),
+            id = o.optString("id"), name = o.optString("name"), make = o.optString("make"), model = o.optString("model"), category = o.optString("category", "Car"),
             year = o.optInt("year", 2015), fuel = o.optString("fuel", "Petrol"), engineL = o.optDouble("engineL", 1.2),
             tankL = o.optDouble("tankL", 40.0), price = o.optDouble("price", 103.0), odoBase = o.optDouble("odoBase", 0.0),
             odoBaseTime = o.optLong("odoBaseTime", System.currentTimeMillis()), adapter = o.optString("adapter"), cal = o.optDouble("cal", 1.0),
@@ -41,10 +42,10 @@ data class Car(
     }
 }
 
-data class Fill(val id: String, val time: Long, val odo: Double, val litres: Double, val total: Double, val full: Boolean) {
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("time", time).put("odo", odo).put("litres", litres).put("total", total).put("full", full)
+data class Fill(val id: String, val time: Long, val odo: Double, val litres: Double, val total: Double, val full: Boolean, val estimated: Boolean = false, val missed: Boolean = false) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("time", time).put("odo", odo).put("litres", litres).put("total", total).put("full", full).put("estimated", estimated).put("missed", missed)
     companion object {
-        fun from(o: JSONObject) = Fill(o.optString("id"), o.optLong("time"), o.optDouble("odo"), o.optDouble("litres"), o.optDouble("total"), o.optBoolean("full", true))
+        fun from(o: JSONObject) = Fill(o.optString("id"), o.optLong("time"), o.optDouble("odo"), o.optDouble("litres"), o.optDouble("total"), o.optBoolean("full", true), o.optBoolean("estimated"), o.optBoolean("missed"))
     }
 }
 
@@ -55,9 +56,10 @@ data class TripSum(
     val km: Double, val fuelL: Double, val cost: Double, val idleS: Double, val idleL: Double,
     val drivingS: Double, val maxSpd: Double, val hardAcc: Int, val hardBrk: Int,
     val overRevS: Double, val speedingS: Double, val lugS: Double, val revThr: Int,
-    val score: Int, val tips: List<String>, val speeds: List<Pair<Float, Float>>, val maxCoolant: Double?,
+    val score: Int, val tips: List<String>, val speeds: List<Pair<Float, Float>>, val maxCoolant: Double?, val stopped: Double, val complete: Boolean, val heat: Boolean,
+    val extraIdle: Double, val extraLitres: Double, val extraCost: Double, val waits: Int,
 ) {
-    val mins: Double get() = (end - start) / 60000.0
+    val mins: Double get() = ((end - start) / 1000.0 - stopped).coerceAtLeast(0.0) / 60
     val kmpl: Double get() = if (fuelL > 0.05) km / fuelL else Double.NaN
 }
 
@@ -125,7 +127,8 @@ object CarStore {
         val out = mutableListOf<TankResult>()
         var last: Fill? = null
         for (x in l) {
-            if (!x.full) continue
+            if (x.estimated || x.missed) last = null
+            if (!x.full || x.estimated) continue
             val a = last
             if (a != null && x.odo > a.odo) {
                 val between = l.filter { it.odo > a.odo && it.odo <= x.odo }
@@ -170,6 +173,8 @@ object CarStore {
         val revThr = if (diesel) 2500 else 3000
         val cols = t.optJSONArray("cols") ?: JSONArray()
         fun idx(k: String): Int { for (i in 0 until cols.length()) if (cols.optString(i) == k) return i; return -1 }
+        val coach = Coach()
+        val rateIndex = idx("lph")
         val iR = idx("0C"); val iS = idx("0D"); val iL = idx("04")
         val samples = t.optJSONArray("samples") ?: JSONArray()
         var over = 0.0; var speeding = 0.0; var lug = 0.0; var driving = 0.0
@@ -179,7 +184,10 @@ object CarStore {
         for (i in 0 until samples.length()) {
             val r = samples.optJSONArray(i) ?: continue
             val ts = r.optDouble(0, 0.0)
-            val dt = if (prevT.isNaN()) 1.0 else min(5.0, max(0.0, ts - prevT))
+            val dt = if (prevT.isNaN()) 1.0 else if (ts - prevT > 5) 0.0 else max(0.0, ts - prevT)
+            if (iS >= 0 && iR >= 0 && rateIndex >= 0) {
+                coach.sample(ts - prevT, r.optDouble(iR, 0.0), r.optDouble(iS), r.optDouble(rateIndex))
+            }
             prevT = ts
             val rpm = if (iR >= 0) r.optDouble(iR, 0.0) else 0.0
             val spd = if (iS >= 0) r.optDouble(iS, 0.0) else 0.0
@@ -216,7 +224,7 @@ object CarStore {
         if (overPct > 5) tips.add("Shift up earlier: the engine was above ${"%,d".format(revThr)} rpm for ${overPct.roundToInt()}% of driving time.")
         if (lugPct > 5) tips.add("Don't lug the engine: downshift when rpm falls below 1,300 while climbing or accelerating.")
         if (speedPct > 5) tips.add("You were above 100 km/h for ${speedPct.roundToInt()}% of the drive. Fuel use rises sharply above about 90 km/h.")
-        if (idlePct > 25 && idleL * price > 2) tips.add("Idling cost ₹${"%.0f".format(idleL * price)} this trip (${idlePct.roundToInt()}% of the time). Switch off for waits longer than a minute.")
+        if (idlePct > 25 && idleL * price > 2) tips.add("Idling cost ₹${"%.0f".format(idleL * price)} this trip (${idlePct.roundToInt()}% of the time). Review the stationary periods in Driving coach.")
         if (driving > 120 && tips.isEmpty()) tips.add("Smooth, efficient drive. Nothing to improve.")
         val usable = driving > 120
         return TripSum(
@@ -224,6 +232,8 @@ object CarStore {
             km = km, fuelL = fuel, cost = fuel * price, idleS = idleS, idleL = idleL, drivingS = driving,
             maxSpd = t.optDouble("maxSpd", 0.0), hardAcc = ha, hardBrk = hb, overRevS = over, speedingS = speeding, lugS = lug, revThr = revThr,
             score = if (usable) max(0.0, score).roundToInt() else -1, tips = tips.take(3), speeds = speeds,
+            extraIdle = coach.seconds, extraLitres = coach.litres, extraCost = coach.litres * price, waits = coach.waits,
+            stopped = t.optDouble("pausedSeconds", 0.0), complete = t.optBoolean("ended", true), heat = t.optBoolean("idleHeat"),
             maxCoolant = if (t.isNull("maxCoolant")) null else t.optDouble("maxCoolant"),
         )
     }

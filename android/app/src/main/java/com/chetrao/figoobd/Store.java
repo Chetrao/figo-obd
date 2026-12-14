@@ -91,7 +91,7 @@ final class Store {
         return name + " (" + e.getJSONArray("trips").length() + " trips)";
     }
 
-    /** Export of trips that started at or after sinceMs (0 = everything), only for the active car when one is set. */
+    /** Full export spans every vehicle. The AI flow uses TripReport separately. */
     static JSONObject buildExport(Context c, long sinceMs) throws Exception {
         JSONObject e = new JSONObject();
         e.put("format", "carpulse-export");
@@ -115,15 +115,32 @@ final class Store {
         String carId = p.getString("carId", "");
         for (File f : tripFiles(c)) {
             JSONObject t = read(f);
-            if (t == null || t.optLong("start") < sinceMs) continue;
+            if (t == null) throw new java.io.IOException("Unreadable trip");
+            if (t.optLong("start") < sinceMs) continue;
             String tc = t.optString("carId", "");
-            if (!carId.isEmpty() && !tc.isEmpty() && !tc.equals(carId)) continue;
+            if (sinceMs > 0 && !tc.equals(carId)) continue;
             trips.put(t);
         }
         e.put("trips", trips);
         JSONObject latest = new JSONObject();
         for (String n : new String[]{"last-health.json", "last-metrics.json", "last-o2.json", "last-ac.json"}) { JSONObject o = readJson(c, n); if (o != null) latest.put(n.replace(".json", ""), o); }
         e.put("latest", latest);
+        e.put("active", carId);
+        JSONObject byCar = new JSONObject(), records = new JSONObject(), groups = new JSONObject();
+        JSONArray cars = e.getJSONArray("cars");
+        for (int i = 0; i < cars.length(); i++) {
+            String id = cars.getJSONObject(i).getString("id");
+            JSONObject values = new JSONObject();
+            for (String n : HEALTH_FILES) {
+                JSONObject data = read(healthFile(c, id, n));
+                if (data != null) values.put(n, data);
+            }
+            byCar.put(id, values);
+            records.put(id, readArr(c, "records_" + id + ".json"));
+            groups.put(id, new JSONObject(p.getString("links_" + id, "{}")));
+        }
+        e.put("healthByCar", byCar).put("records", records).put("links", groups);
+        e.put("gap", p.getInt("gap", 10));
         return e;
     }
 
@@ -139,20 +156,27 @@ final class Store {
         return name;
     }
 
+    static final String[] HEALTH_FILES = {"last-health.json", "last-metrics.json", "last-o2.json", "last-ac.json"};
+
+    static File healthFile(Context c, String id, String name) {
+        if (!id.matches("[a-zA-Z0-9_-]{1,64}") || !Arrays.asList(HEALTH_FILES).contains(name))
+            throw new IllegalArgumentException();
+        return new File(c.getFilesDir(), id + "_" + name);
+    }
+
     static void saveJson(Context c, String name, JSONObject o) {
-        try (FileOutputStream f = new FileOutputStream(new File(c.getFilesDir(), name))) { f.write(o.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+        String id = p0(c).getString("carId", "");
+        if (id.isEmpty()) return;
+        try { PrivateFilesKt.atomicWrite(healthFile(c, id, name), o.toString().getBytes(StandardCharsets.UTF_8)); }
+        catch (Exception e) { LoggerService.log("!!", "Health write failed"); }
     }
 
-    static JSONObject readJson(Context c, String name) { return read(new File(c.getFilesDir(), name)); }
-
-    static void saveLastHealth(Context c, JSONObject s) {
-        try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "last-health.json"))) { o.write(s.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+    static JSONObject readJson(Context c, String name) {
+        String id = p0(c).getString("carId", "");
+        return id.isEmpty() ? null : read(healthFile(c, id, name));
     }
 
-    static String lastHealth(Context c) {
-        JSONObject s = read(new File(c.getFilesDir(), "last-health.json"));
-        return s == null ? "No health check yet." : healthSummary(s);
-    }
+    static void saveLastHealth(Context c, JSONObject s) { saveJson(c, "last-health.json", s); }
 
     static String list(JSONObject s, String k) {
         if (s.isNull(k)) return "car did not answer";

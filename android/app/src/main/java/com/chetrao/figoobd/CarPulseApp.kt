@@ -46,6 +46,7 @@ import com.chetrao.figoobd.ui.trips.TripDetailScreen
 import com.chetrao.figoobd.ui.trips.TripsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Everything the screens show, read from the existing stores in one go. */
@@ -62,6 +63,7 @@ private data class AppData(
     val summary: HealthSummary,
     val fills: List<FillItem>,
     val tank: TankSummary?,
+    val reminders: List<String>,
     val batteryAllowed: Boolean,
 )
 
@@ -79,12 +81,25 @@ private fun load(c: Context): AppData {
         checks = checks, summary = AppBridge.summary(c, checks),
         fills = if (car == null) emptyList() else AppBridge.fills(c, car.id),
         tank = car?.let { AppBridge.tankSummary(c, it) },
+        reminders = car?.let {
+            val km = CarStore.currentOdo(c, it)
+            val recent = CarStore.trips(c).filter { t -> t.carId == it.id && t.complete }.take(5)
+            buildList {
+                if (recent.count { t -> t.heat || (t.maxCoolant ?: 0.0) > 102 } >= 2)
+                    add("Repeated high coolant readings. Ask your workshop to check operating temperatures.")
+                runCatching {
+                    records(c, it.id).filterNot { r -> r.optBoolean("closed") }.forEach { r ->
+                        due(r, km)?.let { note -> add(r.optString("title") + " · " + note) }
+                    }
+                }.onFailure { add("Service file unavailable") }
+            }
+        }.orEmpty(),
         batteryAllowed = AppBridge.batteryAllowed(c),
     )
 }
 
 @Composable
-fun CarPulseApp() {
+fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var tick by remember { mutableIntStateOf(0) }
@@ -122,7 +137,14 @@ fun CarPulseApp() {
     }
 
     if (car == null) {
-        WelcomeStep(primary = "Add my car") { editing = Car() }
+        var page by remember { mutableStateOf<View?>(null) }
+        val done: () -> Unit = { page = null; refresh() }
+        BackHandler(enabled = page != null) { done() }
+        when (page) {
+            View.Backup -> Restore(done)
+            View.Demo -> Capstone(done)
+            else -> WelcomeStep(primary = "Add my car", restore = { page = View.Backup }, demo = { page = View.Demo }) { editing = Car() }
+        }
         return
     }
 
@@ -134,10 +156,52 @@ fun CarPulseApp() {
         if (!live.logging) toast(ctx, "Start logging first (Home tab)")
         return live.logging
     }
+    val uiScope = androidx.compose.runtime.rememberCoroutineScope()
     val start: () -> Unit = {
         if (!btAllowed(ctx)) toast(ctx, "Allow Nearby devices for CarPulse in Settings")
         else AppBridge.startLogging(ctx, car)?.let { toast(ctx, it) }
         refresh()
+    }
+    var route by remember(car.id) { mutableStateOf<View?>(null) }
+    var suggested by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(sharedAmount) {
+        if (sharedAmount != null) {
+            suggested = sharedAmount
+            route = View.Payment
+            consumed()
+        }
+    }
+    var fleetCar by remember(car.id) { mutableStateOf<Car?>(null) }
+    val close: () -> Unit = {
+        if (fleetCar != null && route != View.Fleet) { route = View.Fleet; fleetCar = null }
+        else { route = null; fleetCar = null }
+        refresh()
+    }
+    fun idle(action: () -> Unit) {
+        if (LoggerService.instance != null) toast(ctx, "Stop logging before changing vehicles or trips.")
+        else action()
+    }
+    val open: (String) -> Unit = { route = View.valueOf(it.substringBefore(" ")) }
+    val vehicle = fleetCar ?: car
+    if (route != null) {
+        BackHandler { close() }
+        when (route) {
+            View.Payment -> Payment(d.carsRaw, car, suggested, close)
+            View.Maintenance -> Maintenance(d.carsRaw, close)
+            View.Ask -> AskOwner(car, close)
+            View.Nearby -> Nearby(car, close)
+            View.Seller -> Seller(car, close)
+            View.AI -> AiSettings(close)
+            View.Fleet -> Fleet(d.carsRaw, { fleetCar = it; route = View.Workshop }, close)
+            View.Workshop -> Workshop(vehicle, { route = View.Service }, close)
+            View.Service, View.Documents -> FileScreen(vehicle, route == View.Documents, close)
+            View.Dashboard -> OwnerDashboard.Editor(car, d.trips.firstOrNull()?.id, close)
+            View.Demo -> Capstone(close)
+            View.Backup -> Restore(close)
+            View.Trips -> JourneyEditor(car, openTrip, close)
+            null -> Unit
+        }
+        return
     }
     var reportDays by rememberSaveable(car.id) { mutableStateOf<Int?>(null) }
     reportDays?.let { days ->
@@ -149,7 +213,7 @@ fun CarPulseApp() {
     val trip = openTrip?.let { id -> d.trips.firstOrNull { it.id == id } }
     if (trip != null) {
         BackHandler { openTrip = null }
-        TripDetailScreen(trip, onBack = { openTrip = null }, onDelete = { AppBridge.deleteTrip(ctx, trip.id); openTrip = null; refresh() })
+        TripDetailScreen(trip, onEdit = { route = View.Trips }, onBack = { openTrip = null }, onDelete = { idle { AppBridge.deleteTrip(ctx, trip.id); openTrip = null; refresh() } })
         return
     }
 
@@ -159,11 +223,15 @@ fun CarPulseApp() {
         Tab.Home -> HomeScreen(
             HomeState(car.label, d.carDetail, car.adapter.isNotBlank(), live, d.summary, d.checks, d.trips.firstOrNull()),
             HomeActions(
+                onAsk = { route = View.Ask },
+                widgets = OwnerDashboard.widgets(car, OwnerDashboard.selected(ctx, car.id)),
+                reminders = d.reminders,
+                onDashboard = { route = View.Dashboard },
                 onStart = start,
                 onStop = { AppBridge.stopLogging(ctx); refresh() },
                 onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
                 onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
-                onPickAdapter = { editing = car },
+                onPickAdapter = { idle { editing = car } },
                 onOpenTrip = { openTrip = it.id },
                 onAnalyze = { reportDays = 7 },
             ),
@@ -171,8 +239,10 @@ fun CarPulseApp() {
         )
         Tab.Trips -> TripsScreen(car.label, d.trips, d.week, d.month, onOpen = { openTrip = it.id }, onSelect = select)
         Tab.Health -> HealthScreen(
-            HealthState(car.label, d.summary, d.checks, live.logging, testText),
+            HealthState(car.label, d.summary, d.checks, live.logging, testText, AppBridge.testRunning),
             HealthActions(
+                onAskOwner = { route = View.Ask },
+                onWorkshop = { route = View.Workshop },
                 onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
                 onO2Test = { if (needLogging()) { AppBridge.requestO2Test(); toast(ctx, "O2 test: hold about 2,000 rpm for 8 seconds") } },
                 onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
@@ -184,6 +254,8 @@ fun CarPulseApp() {
         Tab.CarFile -> CarFileScreen(
             car.label, d.fills, d.tank,
             FuelActions(
+                onOpen = open,
+                onPayment = { suggested = null; route = View.Payment },
                 onAddFill = { addingFill = true },
                 onDeleteFill = { f -> AppBridge.deleteFill(ctx, car.id, f.id); refresh() },
                 onCalibrate = { factor -> AppBridge.calibrate(ctx, car, factor); toast(ctx, "Fuel estimate calibrated"); refresh() },
@@ -197,14 +269,18 @@ fun CarPulseApp() {
                 log = if (showLog) AppBridge.adapterLog() else null,
             ),
             GarageActions(
-                onSelectCar = { id -> AppBridge.setActiveCar(ctx, id); refresh() },
-                onEditCar = { id -> editing = d.carsRaw.firstOrNull { it.id == id } },
-                onAddCar = { editing = Car() },
-                onChangeAdapter = { editing = car },
+                onOpen = open,
+                onSelectCar = { id -> idle { AppBridge.setActiveCar(ctx, id); refresh() } },
+                onEditCar = { id -> idle { editing = d.carsRaw.firstOrNull { it.id == id } } },
+                onAddCar = { idle { editing = Car() } },
+                onChangeAdapter = { idle { editing = car } },
                 onToggleLog = { showLog = !showLog },
                 onSaveLog = { try { toast(ctx, "Saved " + AppBridge.exportLog(ctx)) } catch (e: Exception) { toast(ctx, "Failed: " + e.message) } },
                 onBattery = { AppBridge.openBatterySettings(ctx) },
-                onExport = { try { toast(ctx, "Saved " + AppBridge.exportAll(ctx) + " in Downloads") } catch (e: Exception) { toast(ctx, "Export failed: " + e.message) } },
+                onExport = { idle { uiScope.launch {
+                    try { toast(ctx, "Saved " + withContext(Dispatchers.IO) { AppBridge.exportAll(ctx) } + " in Downloads") }
+                    catch (_: Exception) { toast(ctx, "Could not export. Check available storage.") }
+                } } },
             ),
             select,
         )

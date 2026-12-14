@@ -29,7 +29,7 @@ final class HealthBoard {
     static List<Row> build(Context c) {
         List<Row> rows = new ArrayList<>();
         JSONObject h = Store.readJson(c, "last-health.json");
-        JSONObject m = LoggerService.lastMetrics != null ? LoggerService.lastMetrics : Store.readJson(c, "last-metrics.json");
+        JSONObject m = Store.readJson(c, "last-metrics.json");
         JSONObject o2 = Store.readJson(c, "last-o2.json");
         JSONObject ac = Store.readJson(c, "last-ac.json");
 
@@ -96,7 +96,11 @@ final class HealthBoard {
             String lvl = mc > 104 ? "bad" : (mc >= 85 ? "ok" : mins > 20 ? "bad" : "watch");
             String v = String.format(Locale.US, "Peak %.0f °C", mc) + (wa instanceof Number ? String.format(Locale.US, "; reached 80 °C after %.1f min", ((Number) wa).doubleValue() / 60) : "; did not reach 80 °C");
             if (mc < 85 && mins > 20) v += ". Too cool after a long drive: thermostat may be stuck open.";
-            if (mc > 104) v += ". Running hot: check coolant level and radiator fan.";
+            if (m.optBoolean("idleHeat")) {
+                lvl = "watch";
+                v += ". Rising at idle. Ask a workshop to check cooling and fan operation.";
+            } else if (mc > 104) v += ". Compare with the vehicle manual and ask a workshop.";
+            if (m.optInt("acSteps") > 0) v += " Possible A/C load changes at idle (inferred): " + m.optInt("acSteps") + ".";
             rows.add(new Row("Thermostat & cooling", lvl, v, "Engine should reach 85–100 °C within ~10 minutes of driving and stay there."));
         }
         // 8. Battery & charging

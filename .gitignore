@@ -9,3 +9,10 @@ android/testdata/private/
 
 # Screenshot PNGs: render locally with gradlew recordRoborazziDebug; CI attaches them to every run.
 android/**/screenshots/
+
+# Private signing material and local credentials
+*.keystore
+*.jks
+*.p12
+.env
+keystore.properties

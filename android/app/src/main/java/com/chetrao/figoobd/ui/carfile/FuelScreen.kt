@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,12 +50,14 @@ import com.chetrao.figoobd.ui.shell.ScreenPreview
 import com.chetrao.figoobd.ui.shell.Tab
 
 data class FuelActions(
+    val onOpen: (String) -> Unit = {},
+    val onPayment: () -> Unit = {},
     val onAddFill: () -> Unit = {},
     val onDeleteFill: (FillItem) -> Unit = {},
     val onCalibrate: (Double) -> Unit = {},
 )
 
-/** Car file tab. Fuel is live; service history and documents come in a later update. */
+/** Car file tab. Fuel, maintenance and personal files. */
 @Composable
 fun CarFileScreen(
     car: String,
@@ -78,10 +81,15 @@ fun CarFileScreen(
             when (section) {
                 CarFileSection.Fuel -> fuel(fills, tank, actions) { deleting = it }
                 CarFileSection.Service -> fullWidth {
-                    EmptyState(Icons.Outlined.Build, "Service history is coming", "A later update adds service records, bills and a before-and-after check after repairs.")
+                    Column {
+                        Button({ actions.onOpen("Maintenance") }) { Text("All cars · maintenance reminders") }
+                        OutlinedButton({ actions.onOpen("Seller") }) { Text("Seller report") }
+                        Button({ actions.onOpen("Service") }) { Text("Service history & bills") }
+                        OutlinedButton({ actions.onOpen("Workshop") }) { Text("Workshop & re-check") }
+                    }
                 }
                 CarFileSection.Documents -> fullWidth {
-                    EmptyState(Icons.Outlined.Description, "Documents are coming", "A later update keeps insurance, PUC and RC on this phone, with expiry reminders.")
+                    Button({ actions.onOpen("Documents") }) { Text("Document wallet & expiry dates") }
                 }
             }
         }
@@ -105,7 +113,8 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.fuel(
             Icon(Icons.Outlined.Add, null); Text("Log a fill-up", Modifier.padding(start = 8.dp))
         }
     }
-    fullWidth { SectionHeader("Real mileage, tank to tank") }
+    fullWidth { OutlinedButton(a.onPayment) { Text("Log from payment or missed fill") } }
+    fullWidth { SectionHeader("Measured mileage, tank to tank") }
     if (tank == null) {
         fullWidth {
             PlainCard {
@@ -152,7 +161,7 @@ private fun FillCard(f: FillItem, onDelete: () -> Unit) {
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text("${f.date} · ${Fmt.n2(f.litres)} L", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "${Fmt.n0(f.odo)} km · ₹${Fmt.n2(f.perLitre)}/L · ${if (f.full) "full" else "partial"}",
+                    "${Fmt.n0(f.odo)} km · ₹${Fmt.n2(f.perLitre)}/L · ${if (f.estimated) "estimate" else if (f.full) "full" else "partial"}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

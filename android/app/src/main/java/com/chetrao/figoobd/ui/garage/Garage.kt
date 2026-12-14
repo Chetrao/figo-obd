@@ -52,6 +52,7 @@ data class GarageActions(
     val onToggleLog: () -> Unit = {},
     val onSaveLog: () -> Unit = {},
     val onBattery: () -> Unit = {},
+    val onOpen: (String) -> Unit = {},
     val onExport: () -> Unit = {},
 )
 
@@ -62,6 +63,22 @@ fun GarageScreen(state: GarageState, actions: GarageActions = GarageActions(), o
         AdaptiveGrid(m, minCell = 360.dp) {
             fullWidth { SectionHeader("Your cars", actionLabel = "Add car", onAction = actions.onAddCar) }
             state.cars.forEach { c -> item(key = c.id) { CarRow(c, { actions.onSelectCar(c.id) }, { actions.onEditCar(c.id) }) } }
+            fullWidth { SectionHeader("Workspaces") }
+            fullWidth {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Maintenance", "Workshop", "Fleet", "Nearby", "Capstone demo").forEach { name ->
+                        OutlinedButton({ actions.onOpen(name) }) { Text(name) }
+                    }
+                }
+            }
+            fullWidth { SectionHeader("Settings") }
+            fullWidth {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ actions.onOpen("AI") }) { Text("AI configuration") }
+                    OutlinedButton({ actions.onOpen("Dashboard") }) { Text("Dashboard") }
+                    OutlinedButton({ actions.onOpen("Trips") }) { Text("Trip gap & merging") }
+                }
+            }
             fullWidth { SectionHeader("Adapter") }
             item {
                 PlainCard {
@@ -113,10 +130,11 @@ fun GarageScreen(state: GarageState, actions: GarageActions = GarageActions(), o
                 PlainCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Saves every car, trip, fill-up and health check to one file in Downloads. Keep a copy before changing phones.",
+                            "Save private JSON to Downloads with vehicles, trips, health, fuel and service records. Keys, chats and attachment files stay on this phone.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Button(onClick = actions.onExport) { Text("Export all data") }
+                        Button(onClick = actions.onExport) { Text("Export garage") }
+                        OutlinedButton({ actions.onOpen("Backup") }) { Text("Restore backup") }
                     }
                 }
             }

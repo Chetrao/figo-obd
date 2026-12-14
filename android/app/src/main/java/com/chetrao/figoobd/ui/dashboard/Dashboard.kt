@@ -111,7 +111,7 @@ private fun WidgetView(w: Widget, modifier: Modifier) {
         WidgetSize.Gauge -> PlainCard(modifier) {
             Gauge(w.label, w.raw, w.unit, w.min, w.max, Modifier.padding(12.dp), normal = w.normal, status = w.status ?: Status.Good, format = { w.value })
         }
-        else -> MetricTile(w.label, w.value, w.unit, modifier, status = w.status, caption = w.caption, onInfo = {})
+        else -> MetricTile(w.label, w.value, w.unit, modifier, status = w.status, caption = w.caption)
     }
 }
 
