@@ -61,7 +61,7 @@ data class HomeActions(
     val onAcTest: () -> Unit = {},
     val onPickAdapter: () -> Unit = {},
     val onOpenTrip: (TripItem) -> Unit = {},
-    val onAskClaude: () -> Unit = {},
+    val onAnalyze: () -> Unit = {},
 )
 
 @Composable
@@ -69,7 +69,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions = HomeActions(), onSelect:
     val live = state.live
     AppShell(
         Tab.Home, state.car, subtitle = state.carDetail, onSelect = onSelect,
-        actions = { IconButton(onClick = actions.onAskClaude) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Ask Claude about my car") } },
+        actions = { IconButton(onClick = actions.onAnalyze) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Review my trips") } },
     ) { m ->
         AdaptiveGrid(m, minCell = 420.dp) {
             if (live.engineOn) {
