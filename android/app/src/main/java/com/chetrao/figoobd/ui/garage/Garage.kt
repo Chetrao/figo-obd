@@ -1,5 +1,6 @@
 package com.chetrao.figoobd.ui.garage
 
+import com.chetrao.figoobd.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -52,7 +53,7 @@ data class GarageActions(
     val onToggleLog: () -> Unit = {},
     val onSaveLog: () -> Unit = {},
     val onBattery: () -> Unit = {},
-    val onOpen: (String) -> Unit = {},
+    val onOpen: (View) -> Unit = {},
     val onExport: () -> Unit = {},
 )
 
@@ -66,17 +67,17 @@ fun GarageScreen(state: GarageState, actions: GarageActions = GarageActions(), o
             fullWidth { SectionHeader("Workspaces") }
             fullWidth {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Maintenance", "Workshop", "Fleet", "Nearby", "Capstone demo").forEach { name ->
-                        OutlinedButton({ actions.onOpen(name) }) { Text(name) }
+                    listOf(View.Maintenance, View.Workshop, View.Fleet, View.Nearby, View.Demo).forEach { page ->
+                        OutlinedButton({ actions.onOpen(page) }) { Text(if (page == View.Demo) "Capstone demo" else page.name) }
                     }
                 }
             }
             fullWidth { SectionHeader("Settings") }
             fullWidth {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ actions.onOpen("AI") }) { Text("AI configuration") }
-                    OutlinedButton({ actions.onOpen("Dashboard") }) { Text("Dashboard") }
-                    OutlinedButton({ actions.onOpen("Trips") }) { Text("Trip gap & merging") }
+                    Button({ actions.onOpen(View.AI) }) { Text("AI configuration") }
+                    OutlinedButton({ actions.onOpen(View.Dashboard) }) { Text("Dashboard") }
+                    OutlinedButton({ actions.onOpen(View.Trips) }) { Text("Trip gap & merging") }
                 }
             }
             fullWidth { SectionHeader("Adapter") }
@@ -134,7 +135,7 @@ fun GarageScreen(state: GarageState, actions: GarageActions = GarageActions(), o
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Button(onClick = actions.onExport) { Text("Export garage") }
-                        OutlinedButton({ actions.onOpen("Backup") }) { Text("Restore backup") }
+                        OutlinedButton({ actions.onOpen(View.Backup) }) { Text("Restore backup") }
                     }
                 }
             }

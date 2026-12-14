@@ -1,5 +1,6 @@
 package com.chetrao.figoobd.ui.carfile
 
+import com.chetrao.figoobd.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +51,7 @@ import com.chetrao.figoobd.ui.shell.ScreenPreview
 import com.chetrao.figoobd.ui.shell.Tab
 
 data class FuelActions(
-    val onOpen: (String) -> Unit = {},
+    val onOpen: (View) -> Unit = {},
     val onPayment: () -> Unit = {},
     val onAddFill: () -> Unit = {},
     val onDeleteFill: (FillItem) -> Unit = {},
@@ -82,14 +83,14 @@ fun CarFileScreen(
                 CarFileSection.Fuel -> fuel(fills, tank, actions) { deleting = it }
                 CarFileSection.Service -> fullWidth {
                     Column {
-                        Button({ actions.onOpen("Maintenance") }) { Text("All cars · maintenance reminders") }
-                        OutlinedButton({ actions.onOpen("Seller") }) { Text("Seller report") }
-                        Button({ actions.onOpen("Service") }) { Text("Service history & bills") }
-                        OutlinedButton({ actions.onOpen("Workshop") }) { Text("Workshop & re-check") }
+                        Button({ actions.onOpen(View.Maintenance) }) { Text("All cars · maintenance reminders") }
+                        OutlinedButton({ actions.onOpen(View.Seller) }) { Text("Seller report") }
+                        Button({ actions.onOpen(View.Service) }) { Text("Service history & bills") }
+                        OutlinedButton({ actions.onOpen(View.Workshop) }) { Text("Workshop & re-check") }
                     }
                 }
                 CarFileSection.Documents -> fullWidth {
-                    Button({ actions.onOpen("Documents") }) { Text("Document wallet & expiry dates") }
+                    Button({ actions.onOpen(View.Documents) }) { Text("Document wallet & expiry dates") }
                 }
             }
         }

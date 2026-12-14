@@ -19,7 +19,7 @@ import java.io.File
 import java.time.LocalDate
 import java.util.UUID
 
-internal enum class View { Maintenance, Ask, Nearby, Seller, Payment, AI, Dashboard, Workshop, Service, Documents, Fleet, Demo, Backup, Trips }
+enum class View { Maintenance, Ask, Nearby, Seller, Payment, AI, Dashboard, Workshop, Service, Documents, Fleet, Demo, Backup, Trips }
 
 @Composable
 internal fun Fleet(cars: List<Car>, open: (Car) -> Unit, back: () -> Unit) {

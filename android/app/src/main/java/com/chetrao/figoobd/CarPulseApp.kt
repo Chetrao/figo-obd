@@ -181,7 +181,7 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
         if (LoggerService.instance != null) toast(ctx, "Stop logging before changing vehicles or trips.")
         else action()
     }
-    val open: (String) -> Unit = { route = View.valueOf(it.substringBefore(" ")) }
+    val open: (View) -> Unit = { route = it }
     val vehicle = fleetCar ?: car
     if (route != null) {
         BackHandler { close() }
