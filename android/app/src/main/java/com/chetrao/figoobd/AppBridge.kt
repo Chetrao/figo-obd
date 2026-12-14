@@ -19,6 +19,7 @@ import com.chetrao.figoobd.ui.model.TripTotals
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import kotlinx.coroutines.ensureActive
 import java.util.Locale
 import kotlin.math.abs
 
@@ -193,7 +194,19 @@ object AppBridge {
     fun exportAll(c: Context): String = Store.exportAll(c)
     fun exportLog(c: Context): String = Store.exportLog(c)
     fun adapterLog(): String = LoggerService.logText().takeLast(4000)
-    fun askClaude(c: Context, days: Int, what: String) = AskClaude.share(c, days, what)
+
+    internal data class ReviewData(val payload: org.json.JSONObject?, val unreadable: Int)
+
+    internal suspend fun readReview(context: Context, carId: String, days: Int): ReviewData {
+        val report = TripReport(carId, days, System.currentTimeMillis())
+        var skipped = 0
+        for (file in Store.tripFiles(context)) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val trip = Store.read(file)
+            if (trip == null) skipped++ else report.add(trip)
+        }
+        return ReviewData(report.result(), skipped)
+    }
 
     fun batteryAllowed(c: Context): Boolean = c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
 

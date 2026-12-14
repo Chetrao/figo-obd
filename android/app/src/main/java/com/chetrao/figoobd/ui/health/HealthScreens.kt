@@ -83,10 +83,10 @@ data class HealthActions(
     val onO2Test: () -> Unit = {},
     val onAcTest: () -> Unit = {},
     val onCancelTest: () -> Unit = {},
-    val onAskClaude: (days: Int, what: String) -> Unit = { _, _ -> },
+    val onAnalyze: (days: Int) -> Unit = {},
 )
 
-/** Health tab: every check grouped by traffic light, the tests, and Ask Claude. */
+/** Health tab: every check grouped by traffic light, the tests, and trip analysis. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), onSelect: (Tab) -> Unit = {}) {
@@ -120,8 +120,8 @@ fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), o
             item { TestCard("Full health check", "Reads fault codes, self-tests and every sensor once. Engine running, car parked.", "about 1 min", state.logging, actions.onFullCheck) }
             item { TestCard("Oxygen sensor test", "Engine warm. When asked, hold about 2,000 rpm for 8 seconds.", "8 seconds", state.logging, actions.onO2Test) }
             item { TestCard("A/C test", "Parked, engine warm and idling. Switch the A/C on and off when the app asks.", "7 min", state.logging && state.testText.isBlank(), actions.onAcTest) }
-            fullWidth { SectionHeader("Ask Claude about my car") }
-            fullWidth { AskClaudeCard(actions.onAskClaude) }
+            fullWidth { SectionHeader("Review my trips") }
+            fullWidth { AnalysisCard(actions.onAnalyze) }
             fullWidth {
                 Text(
                     "A guide, not a mechanic's diagnosis. The app only reads from the car: it never clears codes or changes anything.",
@@ -183,20 +183,20 @@ private fun RunningTest(text: String, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun AskClaudeCard(onAsk: (Int, String) -> Unit) {
+private fun AnalysisCard(onAsk: (Int) -> Unit) {
     PlainCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    "Sends your trips and checks with a ready-made question to the Claude app for a full health review.",
+                    "Review saved journeys here. Choose whether to ask OpenAI for an explanation.",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { onAsk(1, "the last 24 hours") }, Modifier.weight(1f)) { Text("Today") }
-                FilledTonalButton(onClick = { onAsk(7, "the last 7 days") }, Modifier.weight(1f)) { Text("7 days") }
-                FilledTonalButton(onClick = { onAsk(0, "all recorded trips") }, Modifier.weight(1f)) { Text("All") }
+                FilledTonalButton(onClick = { onAsk(1) }, Modifier.weight(1f)) { Text("24 h") }
+                FilledTonalButton(onClick = { onAsk(7) }, Modifier.weight(1f)) { Text("7 days") }
+                FilledTonalButton(onClick = { onAsk(0) }, Modifier.weight(1f)) { Text("All") }
             }
         }
     }

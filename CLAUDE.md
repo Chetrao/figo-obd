@@ -71,9 +71,9 @@ The app has two layers. A foreground service does all the Bluetooth and OBD work
   - `migrate()` turns the old single-car prefs into a car profile.
 - **`MainActivity.kt`** only runs `CarStore.migrate` and shows `CarPulseTheme { CarPulseApp() }`.
 - **`CarPulseApp.kt`** is the app root: five tabs (Home, Trips, Health, Car file, Garage), trip detail, and the dialogs. It reloads stored data on `Dispatchers.IO` every 10 s and after each change (`dataVersion`), and reads live values from the service every 1 s `tick`. With no car, it shows the welcome step.
-- **`AppBridge.kt`** is the only place the new UI touches `CarStore`, `HealthBoard`, `LoggerService`, `Store` and `AskClaude`. It turns their data into `ui/model` types and never changes file formats. It sits in the root package because the Java classes are package-private.
+- **`AppBridge.kt`** is the only place the new UI touches `CarStore`, `HealthBoard`, `LoggerService` and `Store`. It turns their data into `ui/model` types and never changes file formats. It sits in the root package because the Java classes are package-private.
 - **`Dialogs.kt`** holds `CarDialog` and `FillDialog`, unchanged from 0.3.
-- **`AskClaude.kt`** builds a JSON export plus a ready-made prompt and shares them through `FileProvider` (authority `${applicationId}.files`) to the Claude app (`com.anthropic.claude`, declared in the manifest's `<queries>`). If the Claude app isn't installed, it opens the share chooser instead.
+- **`TripAnalysisScreen.kt`** shows a local per-car summary from `TripReport.java`. An optional, explicitly confirmed review uses the computer relay in `tools/trip_relay.py`. See [the test guide](docs/trip-review.md). Never put an API key in the APK.
 
 ## Conventions
 
