@@ -1,0 +1,207 @@
+package com.chetrao.figoobd
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.chetrao.figoobd.ui.carfile.CarFileScreen
+import com.chetrao.figoobd.ui.carfile.FuelActions
+import com.chetrao.figoobd.ui.garage.GarageActions
+import com.chetrao.figoobd.ui.garage.GarageScreen
+import com.chetrao.figoobd.ui.garage.GarageState
+import com.chetrao.figoobd.ui.health.HealthActions
+import com.chetrao.figoobd.ui.health.HealthScreen
+import com.chetrao.figoobd.ui.health.HealthState
+import com.chetrao.figoobd.ui.home.HomeActions
+import com.chetrao.figoobd.ui.home.HomeScreen
+import com.chetrao.figoobd.ui.home.HomeState
+import com.chetrao.figoobd.ui.model.CarItem
+import com.chetrao.figoobd.ui.model.CheckItem
+import com.chetrao.figoobd.ui.model.FillItem
+import com.chetrao.figoobd.ui.model.HealthSummary
+import com.chetrao.figoobd.ui.model.TankSummary
+import com.chetrao.figoobd.ui.model.TripItem
+import com.chetrao.figoobd.ui.model.TripTotals
+import com.chetrao.figoobd.ui.onboarding.WelcomeStep
+import com.chetrao.figoobd.ui.shell.Tab
+import com.chetrao.figoobd.ui.trips.TripDetailScreen
+import com.chetrao.figoobd.ui.trips.TripsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** Everything the screens show, read from the existing stores in one go. */
+private data class AppData(
+    val car: Car?,
+    val carsRaw: List<Car>,
+    val cars: List<CarItem>,
+    val carDetail: String,
+    val adapterName: String,
+    val trips: List<TripItem>,
+    val week: TripTotals,
+    val month: TripTotals,
+    val checks: List<CheckItem>,
+    val summary: HealthSummary,
+    val fills: List<FillItem>,
+    val tank: TankSummary?,
+    val batteryAllowed: Boolean,
+)
+
+/** Disk reads: runs on Dispatchers.IO. */
+private fun load(c: Context): AppData {
+    val car = AppBridge.activeCar(c)
+    val raw = CarStore.cars(c)
+    val trips = if (car == null) emptyList() else AppBridge.trips(c, car.id)
+    val checks = AppBridge.checks(c)
+    return AppData(
+        car = car, carsRaw = raw, cars = AppBridge.cars(c),
+        carDetail = car?.let { "${"%,.0f".format(CarStore.currentOdo(c, it))} km · ${it.fuel} · ${it.engineL} L" }.orEmpty(),
+        adapterName = car?.let { AppBridge.adapterName(c, it.adapter) }.orEmpty(),
+        trips = trips, week = AppBridge.totals(trips, AppBridge.weekStart()), month = AppBridge.totals(trips, AppBridge.monthStart()),
+        checks = checks, summary = AppBridge.summary(c, checks),
+        fills = if (car == null) emptyList() else AppBridge.fills(c, car.id),
+        tank = car?.let { AppBridge.tankSummary(c, it) },
+        batteryAllowed = AppBridge.batteryAllowed(c),
+    )
+}
+
+@Composable
+fun CarPulseApp() {
+    val ctx = LocalContext.current
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var tick by remember { mutableIntStateOf(0) }
+    var dataVersion by remember { mutableIntStateOf(0) }
+    var openTrip by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<Car?>(null) }
+    var addingFill by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
+    val refresh: () -> Unit = { dataVersion++ }
+
+    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
+    val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    LaunchedEffect(Unit) {
+        val need = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= 31 && !btAllowed(ctx)) need.add(Manifest.permission.BLUETOOTH_CONNECT)
+        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (need.isNotEmpty()) perms.launch(need.toTypedArray())
+    }
+
+    // Stored data reloads every 10 s and after every change; live values come from the service each second.
+    val data by produceState<AppData?>(null, dataVersion, tick / 10) { value = withContext(Dispatchers.IO) { load(ctx) } }
+    val d = data
+    if (d == null) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        return
+    }
+    val car = d.car
+
+    editing?.let { c ->
+        CarDialog(
+            c, d.carsRaw.any { it.id == c.id }, { editing = null },
+            { saved -> CarStore.upsert(ctx, saved); if (d.carsRaw.isEmpty()) CarStore.setActive(ctx, saved.id); editing = null; refresh() },
+            { CarStore.delete(ctx, c.id); editing = null; refresh() },
+        )
+    }
+
+    if (car == null) {
+        WelcomeStep(primary = "Add my car") { editing = Car() }
+        return
+    }
+
+    if (addingFill) FillDialog(car, { addingFill = false }) { f -> CarStore.addFill(ctx, car.id, f); addingFill = false; refresh() }
+
+    val live = AppBridge.live(car)
+    val testText = AppBridge.testText
+    fun needLogging(): Boolean {
+        if (!live.logging) toast(ctx, "Start logging first (Home tab)")
+        return live.logging
+    }
+    val start: () -> Unit = {
+        if (!btAllowed(ctx)) toast(ctx, "Allow Nearby devices for CarPulse in Settings")
+        else AppBridge.startLogging(ctx, car)?.let { toast(ctx, it) }
+        refresh()
+    }
+    val askClaude: (Int, String) -> Unit = { days, what -> AppBridge.askClaude(ctx, days, what) }
+
+    val trip = openTrip?.let { id -> d.trips.firstOrNull { it.id == id } }
+    if (trip != null) {
+        BackHandler { openTrip = null }
+        TripDetailScreen(trip, onBack = { openTrip = null }, onDelete = { AppBridge.deleteTrip(ctx, trip.id); openTrip = null; refresh() })
+        return
+    }
+
+    BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
+    val select: (Tab) -> Unit = { tab = it }
+    when (tab) {
+        Tab.Home -> HomeScreen(
+            HomeState(car.label, d.carDetail, car.adapter.isNotBlank(), live, d.summary, d.checks, d.trips.firstOrNull()),
+            HomeActions(
+                onStart = start,
+                onStop = { AppBridge.stopLogging(ctx); refresh() },
+                onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
+                onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
+                onPickAdapter = { editing = car },
+                onOpenTrip = { openTrip = it.id },
+                onAskClaude = { askClaude(7, "the last 7 days") },
+            ),
+            select,
+        )
+        Tab.Trips -> TripsScreen(car.label, d.trips, d.week, d.month, onOpen = { openTrip = it.id }, onSelect = select)
+        Tab.Health -> HealthScreen(
+            HealthState(car.label, d.summary, d.checks, live.logging, testText),
+            HealthActions(
+                onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
+                onO2Test = { if (needLogging()) { AppBridge.requestO2Test(); toast(ctx, "O2 test: hold about 2,000 rpm for 8 seconds") } },
+                onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
+                onCancelTest = { AppBridge.cancelAcTest() },
+                onAskClaude = askClaude,
+            ),
+            select,
+        )
+        Tab.CarFile -> CarFileScreen(
+            car.label, d.fills, d.tank,
+            FuelActions(
+                onAddFill = { addingFill = true },
+                onDeleteFill = { f -> AppBridge.deleteFill(ctx, car.id, f.id); refresh() },
+                onCalibrate = { factor -> AppBridge.calibrate(ctx, car, factor); toast(ctx, "Fuel estimate calibrated"); refresh() },
+            ),
+            onSelect = select,
+        )
+        Tab.Garage -> GarageScreen(
+            GarageState(
+                cars = d.cars, adapterName = d.adapterName, logging = live.logging, loggingStatus = live.statusText,
+                batteryAllowed = d.batteryAllowed, version = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                log = if (showLog) AppBridge.adapterLog() else null,
+            ),
+            GarageActions(
+                onSelectCar = { id -> AppBridge.setActiveCar(ctx, id); refresh() },
+                onEditCar = { id -> editing = d.carsRaw.firstOrNull { it.id == id } },
+                onAddCar = { editing = Car() },
+                onChangeAdapter = { editing = car },
+                onToggleLog = { showLog = !showLog },
+                onSaveLog = { try { toast(ctx, "Saved " + AppBridge.exportLog(ctx)) } catch (e: Exception) { toast(ctx, "Failed: " + e.message) } },
+                onBattery = { AppBridge.openBatterySettings(ctx) },
+                onExport = { try { toast(ctx, "Saved " + AppBridge.exportAll(ctx) + " in Downloads") } catch (e: Exception) { toast(ctx, "Export failed: " + e.message) } },
+            ),
+            select,
+        )
+    }
+}

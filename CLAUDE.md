@@ -31,7 +31,7 @@ cd android
 - `compileSdk` is 37, `targetSdk` stays 34.
 - **Screenshots:** Roborazzi turns every `@Preview` into a Robolectric test. PNGs go to `android/app/screenshots/` and `android/core/designsystem/screenshots/`. Both are git-ignored; CI uploads them as an artifact. Roborazzi 1.81.0 needs ComposablePreviewScanner **0.9.1** (newer versions crash it). Don't put `/` in a preview name, because it becomes a folder.
 - **Icons:** don't add `material-icons-extended` (it doubled the APK). Copy the icon's source file from that library into `core/designsystem/.../icon/` instead, and import it from there.
-- The new screens under `app/.../ui/` are designs with sample data (`ui/sample/SampleData.kt`), not yet wired. The running UI is still `MainActivity.kt`.
+- Screens under `app/.../ui/` take plain models (`ui/model/`) and callbacks; previews pass sample data from `ui/sample/SampleData.kt`. Home, Trips, Health, Car file (fuel) and Garage are live. Service history, documents, the dashboard editor, onboarding beyond the welcome step, and AI chat are previews only (`CarFileDesign`, `GarageDesign` and similar).
 - No unit tests or lint config yet, apart from the screenshot tests.
 - `versionName` comes from `appVersionName` in `android/gradle.properties`. Builds get a `-test.<run>` suffix unless `RELEASE_BUILD=true`, which only the publish run sets. `versionCode` is the CI run number (`RUN_NUMBER`, default 1), so it always goes up. The app shows both at the bottom of the Garage tab.
 - `LoggerService.VERSION` (`carpulse-0.3`) is the **data-format** marker written into every trip file and export. It is not the app version: don't change it without a migration.
@@ -69,7 +69,10 @@ The app has two layers. A foreground service does all the Bluetooth and OBD work
 - **`CarStore.kt`** holds the car profiles (`cars.json`), the fuel log per car (`fills_<carId>.json`), tank-to-tank economy (`tanks`), and trip summaries (cached by file).
   - **Important:** the service never reads the car profiles. It reads flat SharedPreferences (`"s"`: `addr`, `fuel`, `price`, `disp`, `cal`, `odo`, `carId`, …). `CarStore.sync()` copies the active car into those prefs, so any new per-car setting the service needs must be added to `sync()`.
   - `migrate()` turns the old single-car prefs into a car profile.
-- **`MainActivity.kt`** contains the whole Compose UI in one file, with five tabs: Home, Trips, Health, Fuel and Garage. It recomposes on a 1 s `tick`, and on `dataVersion` changes that `refresh()` triggers.
+- **`MainActivity.kt`** only runs `CarStore.migrate` and shows `CarPulseTheme { CarPulseApp() }`.
+- **`CarPulseApp.kt`** is the app root: five tabs (Home, Trips, Health, Car file, Garage), trip detail, and the dialogs. It reloads stored data on `Dispatchers.IO` every 10 s and after each change (`dataVersion`), and reads live values from the service every 1 s `tick`. With no car, it shows the welcome step.
+- **`AppBridge.kt`** is the only place the new UI touches `CarStore`, `HealthBoard`, `LoggerService`, `Store` and `AskClaude`. It turns their data into `ui/model` types and never changes file formats. It sits in the root package because the Java classes are package-private.
+- **`Dialogs.kt`** holds `CarDialog` and `FillDialog`, unchanged from 0.3.
 - **`AskClaude.kt`** builds a JSON export plus a ready-made prompt and shares them through `FileProvider` (authority `${applicationId}.files`) to the Claude app (`com.anthropic.claude`, declared in the manifest's `<queries>`). If the Claude app isn't installed, it opens the share chooser instead.
 
 ## Conventions

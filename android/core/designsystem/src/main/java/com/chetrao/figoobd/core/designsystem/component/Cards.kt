@@ -79,6 +79,7 @@ fun StatusCard(
     onAction: () -> Unit = {},
     onInfo: (() -> Unit)? = null,
     footnote: String? = null,
+    statusLabel: String? = null,
 ) {
     val s = status.style()
     PlainCard(modifier) {
@@ -92,7 +93,7 @@ fun StatusCard(
                         modifier = Modifier.padding(start = 8.dp).weight(1f),
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                    StatusBadge(status)
+                    StatusBadge(status, label = statusLabel ?: status.label)
                 }
                 Text(verdict, style = MaterialTheme.typography.bodyLarge)
                 if (worry != null) {
@@ -216,13 +217,13 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 
 /** The three plain-English answers behind every "What is this?" button. */
 @Composable
-fun InfoSheetContent(title: String, whatIsThis: String, shouldIWorry: String, whatToDo: String, modifier: Modifier = Modifier, typical: String? = null) {
+fun InfoSheetContent(title: String, whatIsThis: String, shouldIWorry: String?, whatToDo: String?, modifier: Modifier = Modifier, typical: String? = null) {
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(title, style = MaterialTheme.typography.headlineSmall)
         InfoBlock("What is this?", whatIsThis)
         if (typical != null) InfoBlock("Normal range", typical)
-        InfoBlock("Should I worry?", shouldIWorry)
-        InfoBlock("What to do", whatToDo)
+        if (shouldIWorry != null) InfoBlock("Should I worry?", shouldIWorry)
+        if (whatToDo != null) InfoBlock("What to do", whatToDo)
         Text(
             "Rule of thumb, not a diagnosis. A mechanic can confirm.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

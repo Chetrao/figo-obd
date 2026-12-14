@@ -1,34 +1,36 @@
 package com.chetrao.figoobd.ui.health
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import com.chetrao.figoobd.core.designsystem.icon.outlined.AcUnit
-import com.chetrao.figoobd.core.designsystem.icon.outlined.Air
-import com.chetrao.figoobd.core.designsystem.icon.outlined.BatteryChargingFull
-import com.chetrao.figoobd.core.designsystem.icon.outlined.LocalGasStation
-import com.chetrao.figoobd.core.designsystem.icon.automirrored.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
-import com.chetrao.figoobd.core.designsystem.icon.outlined.Thermostat
-import com.chetrao.figoobd.core.designsystem.icon.outlined.Tune
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.chetrao.figoobd.core.designsystem.component.AdaptiveGrid
@@ -36,102 +38,130 @@ import com.chetrao.figoobd.core.designsystem.component.InfoSheetContent
 import com.chetrao.figoobd.core.designsystem.component.PlainCard
 import com.chetrao.figoobd.core.designsystem.component.SectionHeader
 import com.chetrao.figoobd.core.designsystem.component.Status
-import com.chetrao.figoobd.core.designsystem.component.StatusCard
+import com.chetrao.figoobd.core.designsystem.component.StatusBadge
 import com.chetrao.figoobd.core.designsystem.component.fullWidth
+import com.chetrao.figoobd.core.designsystem.icon.outlined.AcUnit
+import com.chetrao.figoobd.core.designsystem.icon.outlined.Air
+import com.chetrao.figoobd.core.designsystem.icon.outlined.AutoAwesome
+import com.chetrao.figoobd.core.designsystem.icon.outlined.BatteryChargingFull
+import com.chetrao.figoobd.core.designsystem.icon.outlined.LocalGasStation
+import com.chetrao.figoobd.core.designsystem.icon.outlined.Thermostat
+import com.chetrao.figoobd.core.designsystem.icon.outlined.Tune
 import com.chetrao.figoobd.core.designsystem.preview.ScreenPreviews
-import com.chetrao.figoobd.ui.cooling.AcCoolingCard
-import com.chetrao.figoobd.ui.cooling.sampleAcCooling
+import com.chetrao.figoobd.ui.model.CheckItem
+import com.chetrao.figoobd.ui.model.HealthSummary
+import com.chetrao.figoobd.ui.model.worryText
 import com.chetrao.figoobd.ui.sample.Sample
 import com.chetrao.figoobd.ui.shell.AppShell
 import com.chetrao.figoobd.ui.shell.ScreenPreview
 import com.chetrao.figoobd.ui.shell.Tab
 
-private val checkIcons = mapOf(
-    "Engine" to Icons.Outlined.Settings,
-    "Battery & charging" to Icons.Outlined.BatteryChargingFull,
-    "Cooling" to Icons.Outlined.Thermostat,
-    "A/C" to Icons.Outlined.AcUnit,
-    "Fuel economy" to Icons.Outlined.LocalGasStation,
-    "Fuel mixture" to Icons.Outlined.Air,
+fun checkIcon(key: String): ImageVector = when (key) {
+    "codes" -> Icons.Outlined.Warning
+    "readiness" -> Icons.Outlined.CheckCircle
+    "labtests" -> Icons.Outlined.Build
+    "trim" -> Icons.Outlined.Air
+    "idle" -> Icons.Outlined.Tune
+    "o2" -> Icons.Outlined.Settings
+    "cooling" -> Icons.Outlined.Thermostat
+    "battery" -> Icons.Outlined.BatteryChargingFull
+    "ac" -> Icons.Outlined.AcUnit
+    "economy" -> Icons.Outlined.LocalGasStation
+    else -> Icons.Outlined.Info
+}
+
+data class HealthState(
+    val car: String,
+    val summary: HealthSummary,
+    val checks: List<CheckItem>,
+    val logging: Boolean,
+    val testText: String,   // guided A/C test instruction while it runs, else blank
 )
 
-data class TestInfo(val title: String, val body: String, val duration: String, val last: String?)
-
-private val tests = listOf(
-    TestInfo("Full health check", "Reads fault codes and every sensor once. Engine running, car parked.", "1 min", "Today, 6:42 pm"),
-    TestInfo("Oxygen sensor test", "Checks the sensor that keeps the fuel mixture right. Engine warm, at idle.", "3 min", "28 Nov"),
-    TestInfo("A/C test", "Switch the A/C on and off when asked. We watch the engine's response.", "2 min", "2 Dec"),
+data class HealthActions(
+    val onFullCheck: () -> Unit = {},
+    val onO2Test: () -> Unit = {},
+    val onAcTest: () -> Unit = {},
+    val onCancelTest: () -> Unit = {},
+    val onAskClaude: (days: Int, what: String) -> Unit = { _, _ -> },
 )
 
-/** Health tab: every check with a traffic light, the A/C & cooling card, and the tests. */
+/** Health tab: every check grouped by traffic light, the tests, and Ask Claude. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HealthScreen(runningTest: String? = null, onSelect: (Tab) -> Unit = {}) {
-    AppShell(Tab.Health, "Health", subtitle = "${Sample.CAR} · checked today", onSelect = onSelect) { m ->
+fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), onSelect: (Tab) -> Unit = {}) {
+    var info by remember { mutableStateOf<CheckItem?>(null) }
+    AppShell(Tab.Health, "Health", subtitle = "${state.car} · ${state.summary.lastCheck}", onSelect = onSelect) { m ->
         AdaptiveGrid(m, minCell = 340.dp) {
-            if (runningTest != null) fullWidth { RunningTest(runningTest) }
+            if (state.testText.isNotBlank()) fullWidth { RunningTest(state.testText, actions.onCancelTest) }
+            fullWidth {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatusBadge(state.summary.status)
+                        Text(state.summary.verdict, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(state.summary.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            group("Needs attention", state.checks.filter { it.status == Status.Bad }) { info = it }
+            group("Keep an eye on", state.checks.filter { it.status == Status.Watch }) { info = it }
+            group("Looking good", state.checks.filter { it.status == Status.Good }) { info = it }
+            group("For information", state.checks.filter { it.status == Status.Unknown && it.statusLabel != null }) { info = it }
+            group("Not measured yet", state.checks.filter { it.status == Status.Unknown && it.statusLabel == null }) { info = it }
+            fullWidth { SectionHeader("Tests you can run") }
+            if (!state.logging) {
+                fullWidth {
+                    Text(
+                        "Tests need logging switched on and the engine running. Start logging on Home.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            item { TestCard("Full health check", "Reads fault codes, self-tests and every sensor once. Engine running, car parked.", "about 1 min", state.logging, actions.onFullCheck) }
+            item { TestCard("Oxygen sensor test", "Engine warm. When asked, hold about 2,000 rpm for 8 seconds.", "8 seconds", state.logging, actions.onO2Test) }
+            item { TestCard("A/C test", "Parked, engine warm and idling. Switch the A/C on and off when the app asks.", "7 min", state.logging && state.testText.isBlank(), actions.onAcTest) }
+            fullWidth { SectionHeader("Ask Claude about my car") }
+            fullWidth { AskClaudeCard(actions.onAskClaude) }
             fullWidth {
                 Text(
-                    "4 fine, 2 to keep an eye on, nothing urgent.",
-                    style = MaterialTheme.typography.titleMedium,
+                    "A guide, not a mechanic's diagnosis. The app only reads from the car: it never clears codes or changes anything.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val needsAttention = Sample.checks.filter { it.status == Status.Watch || it.status == Status.Bad }
-            fullWidth { SectionHeader("Keep an eye on") }
-            needsAttention.filter { it.title != "Cooling" }.forEach { c ->
-                item { CheckCard(c) }
-            }
-            item { AcCoolingCard(sampleAcCooling) }
-            fullWidth { SectionHeader("Looking good") }
-            Sample.checks.filter { it.status == Status.Good }.forEach { c -> item { CheckCard(c) } }
-            fullWidth { SectionHeader("Tests you can run") }
-            tests.forEach { t -> item { TestCard(t) } }
-            item {
-                PlainCard(onClick = {}) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Outlined.ManageSearch, null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text("What my car reports", style = MaterialTheme.typography.titleSmall)
-                            Text("11 of 15 readings. See each one with a plain explanation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-            item {
-                PlainCard(onClick = {}) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text("Before and after a repair", style = MaterialTheme.typography.titleSmall)
-                            Text("Compare engine readings from before and after your last service.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
+        }
+    }
+    info?.let { c ->
+        ModalBottomSheet(onDismissRequest = { info = null }) {
+            InfoSheetContent(title = c.title, whatIsThis = c.about, shouldIWorry = worryText(c.status), whatToDo = null)
+            Button(onClick = { info = null }, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) { Text("Got it") }
         }
     }
 }
 
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.group(title: String, checks: List<CheckItem>, onInfo: (CheckItem) -> Unit) {
+    if (checks.isEmpty()) return
+    fullWidth { SectionHeader(title) }
+    checks.forEach { c -> item(key = c.key) { CheckCard(c) { onInfo(c) } } }
+}
+
+/** One check: icon, title, traffic light, the verdict line, and "What is this?". */
 @Composable
-private fun CheckCard(c: Sample.Check) {
-    StatusCard(
-        c.title, checkIcons[c.title] ?: Icons.Outlined.Settings, c.status, c.verdict,
-        worry = c.worry, actionLabel = c.action, onInfo = {},
+fun CheckCard(c: CheckItem, modifier: Modifier = Modifier, onInfo: () -> Unit = {}) {
+    com.chetrao.figoobd.core.designsystem.component.StatusCard(
+        c.title, checkIcon(c.key), c.status, c.verdict, modifier,
+        statusLabel = c.statusLabel, onInfo = onInfo,
     )
 }
 
 @Composable
-private fun TestCard(t: TestInfo) {
+private fun TestCard(title: String, body: String, duration: String, enabled: Boolean, onStart: () -> Unit) {
     PlainCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t.title, style = MaterialTheme.typography.titleMedium)
-            Text(t.body, style = MaterialTheme.typography.bodyMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodyMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Takes ${t.duration}" + (t.last?.let { " · last run $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(onClick = {}) {
+                Text("Takes $duration", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = onStart, enabled = enabled) {
                     Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Text("Start", Modifier.padding(start = 4.dp))
                 }
             }
@@ -139,52 +169,65 @@ private fun TestCard(t: TestInfo) {
     }
 }
 
-/** Guided test in progress: one instruction at a time, big and readable. */
+/** Guided test in progress: the service's current instruction, big and readable. */
 @Composable
-private fun RunningTest(name: String) {
+private fun RunningTest(text: String, onCancel: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("$name · step 2 of 4", style = MaterialTheme.typography.labelLarge)
-            Text("Switch the A/C ON now", style = MaterialTheme.typography.headlineSmall)
-            Text("Keep the engine idling. We're watching for the compressor to start.", style = MaterialTheme.typography.bodyMedium)
-            LinearProgressIndicator(progress = { 0.45f }, modifier = Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { OutlinedButton(onClick = {}) { Text("Stop test") } }
+            Text("A/C test running", style = MaterialTheme.typography.labelLarge)
+            Text(text, style = MaterialTheme.typography.headlineSmall)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { OutlinedButton(onClick = onCancel) { Text("Stop test") } }
         }
     }
 }
 
-@ScreenPreviews
 @Composable
-private fun HealthPreview() = ScreenPreview { HealthScreen() }
-
-@Preview(name = "AC test running", device = "spec:width=360dp,height=1000dp,dpi=420")
-@Composable
-private fun HealthTestRunningPreview() = ScreenPreview { HealthScreen(runningTest = "A/C test") }
-
-/** The "What is this?" sheet over the Health screen. */
-@Preview(name = "what is this sheet", device = "spec:width=360dp,height=800dp,dpi=420")
-@Composable
-private fun InfoSheetOverHealthPreview() = ScreenPreview {
-    Box(Modifier.fillMaxSize()) {
-        HealthScreen()
-        Box(Modifier.fillMaxSize().padding(0.dp)) {
-            Surface(Modifier.fillMaxSize(), color = Color.Black.copy(alpha = 0.4f)) {}
-            Surface(
-                Modifier.fillMaxWidth().align(Alignment.BottomCenter),
-                shape = MaterialTheme.shapes.extraLarge, tonalElevation = 1.dp,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                Column {
-                    InfoSheetContent(
-                        title = "Fuel mixture (fuel trim)",
-                        whatIsThis = "The engine adjusts how much fuel it adds to match the air coming in. +9% means it's adding 9% more than expected.",
-                        typical = "Between −5% and +5%.",
-                        shouldIWorry = "Not urgent. Above +10% usually means extra air is getting in (a small leak), so fuel use creeps up.",
-                        whatToDo = "At your next service, ask the mechanic to check for intake air leaks and clean the throttle body.",
-                    )
-                    Button(onClick = {}, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) { Text("Got it") }
-                }
+private fun AskClaudeCard(onAsk: (Int, String) -> Unit) {
+    PlainCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    "Sends your trips and checks with a ready-made question to the Claude app for a full health review.",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { onAsk(1, "the last 24 hours") }, Modifier.weight(1f)) { Text("Today") }
+                FilledTonalButton(onClick = { onAsk(7, "the last 7 days") }, Modifier.weight(1f)) { Text("7 days") }
+                FilledTonalButton(onClick = { onAsk(0, "all recorded trips") }, Modifier.weight(1f)) { Text("All") }
             }
         }
     }
 }
+
+private val sampleHealth = HealthState(Sample.CAR, Sample.summary, Sample.checkItems, logging = true, testText = "")
+
+@ScreenPreviews
+@Composable
+private fun HealthPreview() = ScreenPreview { HealthScreen(sampleHealth) }
+
+@Preview(name = "AC test running", device = "spec:width=360dp,height=1000dp,dpi=420")
+@Composable
+private fun HealthTestRunningPreview() = ScreenPreview { HealthScreen(sampleHealth.copy(testText = "Switch the A/C ON now and leave it on (2:40 left)")) }
+
+@Preview(name = "nothing measured, not logging", device = "spec:width=360dp,height=2400dp,dpi=420")
+@Composable
+private fun HealthEmptyPreview() = ScreenPreview {
+    HealthScreen(sampleHealth.copy(summary = Sample.noSummary, checks = Sample.checkItems.map { it.copy(status = Status.Unknown, statusLabel = null) }, logging = false))
+}
+
+/** The "What is this?" sheet content, as it appears over the Health screen. */
+@Preview(name = "what is this sheet", widthDp = 360)
+@Composable
+private fun InfoSheetPreview() = ScreenPreview {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        val c = Sample.checkItems[2]
+        Column {
+            InfoSheetContent(title = c.title, whatIsThis = c.about, shouldIWorry = worryText(c.status), whatToDo = null)
+            Button(onClick = {}, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) { Text("Got it") }
+        }
+    }
+}
+

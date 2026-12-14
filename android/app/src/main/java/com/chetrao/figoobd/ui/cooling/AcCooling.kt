@@ -34,6 +34,8 @@ import com.chetrao.figoobd.core.designsystem.component.fullWidth
 import com.chetrao.figoobd.core.designsystem.component.style
 import com.chetrao.figoobd.core.designsystem.preview.PreviewSurface
 import com.chetrao.figoobd.core.designsystem.preview.ScreenPreviews
+import com.chetrao.figoobd.ui.model.CheckItem
+import com.chetrao.figoobd.ui.model.worst
 import com.chetrao.figoobd.ui.shell.DetailShell
 import com.chetrao.figoobd.ui.shell.ScreenPreview
 
@@ -57,6 +59,18 @@ val sampleAcCooling = AcCoolingState(
     acEngagementsLastTrip = 14,
 )
 
+/** Builds the card from the real "cooling" and "ac" health checks. No curve yet: trips don't store one. */
+fun acCoolingFrom(checks: List<CheckItem>): AcCoolingState {
+    val cool = checks.firstOrNull { it.key == "cooling" }
+    val ac = checks.firstOrNull { it.key == "ac" }
+    val cs = cool?.status ?: Status.Unknown
+    val asx = ac?.status ?: Status.Unknown
+    return AcCoolingState(
+        overall = worst(cs, asx), coolingStatus = cs, coolingText = cool?.verdict ?: "Not measured yet.", coolingCurve = emptyList(),
+        acStatus = asx, acText = ac?.verdict ?: "Not tested yet.", acEngagementsLastTrip = null,
+    )
+}
+
 val neverTestedAc = sampleAcCooling.copy(
     overall = Status.Good, coolingStatus = Status.Good,
     coolingText = "Stayed between 88 and 97 °C at idle. Normal.",
@@ -75,7 +89,7 @@ fun AcCoolingCard(state: AcCoolingState, modifier: Modifier = Modifier, onOpen: 
                 StatusBadge(state.overall)
             }
             Part(Icons.Outlined.Thermostat, "Cooling at idle", state.coolingStatus, state.coolingText)
-            Sparkline(state.coolingCurve, color = state.coolingStatus.style().accent, normalRange = 85f..100f)
+            if (state.coolingCurve.size > 1) Sparkline(state.coolingCurve, color = state.coolingStatus.style().accent, normalRange = 85f..100f)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Part(Icons.Outlined.AcUnit, "A/C", state.acStatus, state.acText)
             if (state.acEngagementsLastTrip != null) {
@@ -87,14 +101,14 @@ fun AcCoolingCard(state: AcCoolingState, modifier: Modifier = Modifier, onOpen: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Info, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "Your car has no A/C sensor. We work this out from engine load and pressure.",
+                    "Most cars have no A/C sensor. The app works this out from engine load and pressure.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
             if (state.acStatus == Status.Unknown) {
-                Button(onClick = onRunTest, modifier = Modifier.fillMaxWidth()) { Text("Run the 2-minute A/C test") }
-            } else if (state.coolingStatus != Status.Good) {
+                Button(onClick = onRunTest, modifier = Modifier.fillMaxWidth()) { Text("Run the A/C test (7 min)") }
+            } else if (state.coolingStatus == Status.Watch || state.coolingStatus == Status.Bad) {
                 OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { Text("Do the bonnet check") }
             }
         }

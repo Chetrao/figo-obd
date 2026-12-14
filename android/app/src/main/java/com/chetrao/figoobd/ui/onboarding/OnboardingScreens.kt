@@ -58,6 +58,7 @@ private fun StepFrame(
     title: String,
     primary: String,
     secondary: String? = null,
+    onPrimary: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Scaffold(
@@ -68,7 +69,7 @@ private fun StepFrame(
                     Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         if (secondary != null) TextButton(onClick = {}) { Text(secondary) }
                         Spacer(Modifier.weight(1f))
-                        Button(onClick = {}) { Text(primary) }
+                        Button(onClick = onPrimary) { Text(primary) }
                     }
                 }
             }
@@ -91,7 +92,7 @@ private fun StepFrame(
 }
 
 @Composable
-fun WelcomeStep() = StepFrame(1, "Know how your car is doing", "Get started") {
+fun WelcomeStep(primary: String = "Get started", onPrimary: () -> Unit = {}) = StepFrame(1, "Know how your car is doing", primary, onPrimary = onPrimary) {
     BrandMark(size = 96.dp)
     Text("A small plug-in adapter reads your car's own sensors. We turn that into plain answers:", style = MaterialTheme.typography.bodyLarge)
     listOf(
