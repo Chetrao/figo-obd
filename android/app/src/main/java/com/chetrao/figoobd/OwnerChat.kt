@@ -1,5 +1,6 @@
 package com.chetrao.figoobd
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -139,7 +140,7 @@ internal fun ChatWindow(
             ask(state.draft)
         }
     }
-    Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).imePadding()) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).fillMaxHeight(.9f).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

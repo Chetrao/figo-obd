@@ -1,8 +1,13 @@
 package com.chetrao.figoobd.ui.shell
 
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
 import com.chetrao.figoobd.core.designsystem.icon.outlined.AutoAwesome
@@ -35,7 +40,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 
 // The host supplies the same car-scoped chat to every tab. Previews have no navigation.
 internal val LocalAskAI = staticCompositionLocalOf<() -> Unit> { {} }
-internal val tabPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp)
 
 /** The five top-level destinations. "Car file" holds service history, documents and fuel. */
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -75,15 +79,32 @@ fun AppShell(
         },
     ) {
         Scaffold(
-            floatingActionButton = {
-                ExtendedFloatingActionButton(
+            bottomBar = {
+                // Reserve space above navigation so chat never covers a dashboard action.
+                Surface(
                     onClick = LocalAskAI.current,
-                    modifier = Modifier.semantics { contentDescription = "Ask AI" },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
-                    text = { Text("Ask AI") },
-                )
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        .fillMaxWidth().semantics { contentDescription = "Ask AI" },
+                    shape = RoundedCornerShape(32.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 3.dp,
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 56.dp).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Ask about your car…", modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primary) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+                                Text("Ask AI", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
             },
             topBar = {
                 TopAppBar(

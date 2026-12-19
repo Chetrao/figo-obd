@@ -61,7 +61,7 @@ data class GarageActions(
 @Composable
 fun GarageScreen(state: GarageState, actions: GarageActions = GarageActions(), onSelect: (Tab) -> Unit = {}) {
     AppShell(Tab.Garage, "Garage", onSelect = onSelect) { m ->
-        AdaptiveGrid(m, contentPadding = com.chetrao.figoobd.ui.shell.tabPadding, minCell = 360.dp) {
+        AdaptiveGrid(m, minCell = 360.dp) {
             fullWidth { SectionHeader("Your cars", actionLabel = "Add car", onAction = actions.onAddCar) }
             state.cars.forEach { c -> item(key = c.id) { CarRow(c, { actions.onSelectCar(c.id) }, { actions.onEditCar(c.id) }) } }
             fullWidth { SectionHeader("Workspaces") }

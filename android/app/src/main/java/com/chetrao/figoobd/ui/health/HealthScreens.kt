@@ -95,7 +95,7 @@ data class HealthActions(
 fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), onSelect: (Tab) -> Unit = {}) {
     var info by remember { mutableStateOf<CheckItem?>(null) }
     AppShell(Tab.Health, "Health", subtitle = "${state.car} · ${state.summary.lastCheck}", onSelect = onSelect) { m ->
-        AdaptiveGrid(m, contentPadding = com.chetrao.figoobd.ui.shell.tabPadding, minCell = 340.dp) {
+        AdaptiveGrid(m, minCell = 340.dp) {
             if (state.testing) fullWidth { RunningTest(state.testText, actions.onCancelTest) }
             else if (state.testText.isNotBlank()) fullWidth { Text(state.testText) }
             fullWidth {

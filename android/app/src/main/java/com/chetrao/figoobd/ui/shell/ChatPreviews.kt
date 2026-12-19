@@ -8,13 +8,13 @@ import com.chetrao.figoobd.DocumentIndex
 import com.chetrao.figoobd.OwnerChatState
 import com.chetrao.figoobd.chatTurn
 
-@Preview(name = "Ask AI window", widthDp = 390, heightDp = 780)
+@Preview(name = "Ask AI window", widthDp = 390, heightDp = 780, showBackground = true)
 @Composable
 private fun ChatWindowPreview() = ScreenPreview {
     ChatWindow("Ford Figo", remember { OwnerChatState() }, false, false, {}, {}, {})
 }
 
-@Preview(name = "Ask AI sample conversation", widthDp = 390, heightDp = 780)
+@Preview(name = "Ask AI sample conversation", widthDp = 390, heightDp = 780, showBackground = true)
 @Composable
 private fun ChatAnswerPreview() = ScreenPreview {
     val state = remember {
