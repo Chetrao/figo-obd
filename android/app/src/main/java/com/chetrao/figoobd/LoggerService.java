@@ -43,12 +43,8 @@ public class LoggerService extends Service {
     static volatile String liveText = "";
     static volatile String tripText = "";
     static volatile String healthText = "No health check yet.";
-    static volatile boolean snapshotRequested = false;
-    static volatile boolean o2Requested = false;
-    static volatile boolean acRequested = false;
-    static volatile boolean acCancel = false;
-    static volatile String acText = "";
-    static volatile boolean testingAc;
+    final ManualCheck manual = new ManualCheck();
+    volatile boolean acCancel;
     static final java.util.concurrent.ConcurrentHashMap<String, Double> liveMap = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ArrayDeque<String> LOG = new ArrayDeque<>();
 
@@ -159,7 +155,7 @@ public class LoggerService extends Service {
         if (elm != null) elm.close();
         endTrip("logging stopped");
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        acText = ""; testingAc = acRequested = acCancel = false;
+        manual.finish("Test interrupted. Logging stopped.");
         status = "Stopped";
         liveMap.clear();
         instance = null;
@@ -172,6 +168,7 @@ public class LoggerService extends Service {
         while (!stop) {
             try {
                 if (elm == null || !elm.isOpen()) {
+                    interruptManual();
                     carReady = false;
                     String addr = prefs.getString("addr", null);
                     if (addr == null || addr.isEmpty()) { setStatus("Pick your adapter in Garage"); sleep(5000); continue; }
@@ -213,13 +210,20 @@ public class LoggerService extends Service {
                 setStatus("Scanner lost, retrying");
                 sleep(3000);
             } catch (Exception e) {
+                interruptManual();
                 log("!!", "error: " + e);
                 sleep(2000);
             }
         }
     }
 
+    private void interruptManual() {
+        acPhase = 0;
+        manual.finish("Test interrupted. Check the connection and retry while parked.");
+    }
+
     private void checkLost() {
+        interruptManual();
         liveMap.clear();
         V.clear();
         volt = null;
@@ -229,8 +233,8 @@ public class LoggerService extends Service {
     private void pauseJourney() {
         if (acPhase > 0) {
             acPhase = 0;
-            testingAc = false;
-            acText = "Test interrupted. Restart while parked.";
+            manual.finish("A/C test interrupted. Engine reading lost.");
+            setStatus("Logging");
         }
         if (trip == null) return;
         long now = System.currentTimeMillis();
@@ -525,14 +529,28 @@ public class LoggerService extends Service {
 
     // ---------------------------------------------------------------- automatic checks
     private void autoTasks() throws IOException {
-        if (acRequested) { acRequested = false; startAcTest(); }
-        if (acPhase > 0) return; // keep polling steady during the A/C test
-        if (o2Requested) { o2Requested = false; o2Test("on request"); return; }
-        if (trip == null) {
-            if (snapshotRequested) { snapshotRequested = false; takeSnapshot("manual"); }
+        if (stop || acPhase > 0) return;
+        ManualCheck.Kind kind = manual.begin(android.os.SystemClock.elapsedRealtime());
+        if (kind != null) {
+            if (numOr("0C", 0) <= 300 || numOr("0D", -1) != 0)
+                manual.finish("Test blocked. Need a running engine and a stationary speed reading.");
+            else if (kind == ManualCheck.Kind.AC) startAcTest();
+            else if (kind == ManualCheck.Kind.O2) {
+                if (!supported.contains("14")) manual.finish("O₂ switching test unavailable on this vehicle.");
+                else if (numOr("05", 0) < 80 || numOr("03", 0) != 2)
+                    manual.finish("O₂ test blocked. Need a warm engine and closed-loop fuel readings.");
+                else {
+                    lastO2 = System.currentTimeMillis();
+                    manual.finish(o2Test("on request"));
+                }
+            } else {
+                boolean complete = takeSnapshot("manual");
+                manual.finish(complete ? "Health check finished. Review the readings in Health."
+                        : "Health check incomplete. Some readings were unavailable.");
+            }
             return;
         }
-        if (snapshotRequested) { snapshotRequested = false; takeSnapshot("manual"); return; }
+        if (trip == null) return;
         if (!startSnapDone) { startSnapDone = true; takeSnapshot("start of trip"); return; }
         long now = System.currentTimeMillis();
         double warmFor = warmAt == null ? 0 : (now - tripStart) / 1000.0 - warmAt;
@@ -545,14 +563,21 @@ public class LoggerService extends Service {
         }
     }
 
-    private void o2Test(String cond) throws IOException {
+    private String o2Test(String cond) throws IOException {
         evt("test", "O2 switching test (" + cond + ")");
         List<double[]> pts = new ArrayList<>();
-        long t0 = System.currentTimeMillis();
-        while (System.currentTimeMillis() - t0 < 8000 && !stop) {
+        long t0 = android.os.SystemClock.elapsedRealtime();
+        while (android.os.SystemClock.elapsedRealtime() - t0 < 8000 && !stop) {
             int[] b = Obd.bytesFor(cmd("0114", 1500), "4114", 2);
-            if (b != null) pts.add(new double[]{System.currentTimeMillis() - t0, b[0] / 200.0});
+            long elapsed = android.os.SystemClock.elapsedRealtime() - t0;
+            if (b != null) pts.add(new double[]{elapsed, b[0] / 200.0});
+            if ("on request".equals(cond))
+                manual.update("O₂ test running. Stay parked. " + Math.min(8, elapsed / 1000) +
+                        " of 8 seconds · " + pts.size() + " readings");
         }
+        if (stop) return "O₂ test interrupted.";
+        if (pts.size() > 1 && pts.get(pts.size() - 1)[0] - pts.get(0)[0] < 6000)
+            return "O₂ test inconclusive. Readings covered too little of the test.";
         int cross = 0; double mn = 9, mx = -1;
         for (int i = 0; i < pts.size(); i++) {
             double v = pts.get(i)[1];
@@ -567,9 +592,12 @@ public class LoggerService extends Service {
             o.put("rpm", V.get("0C") == null ? JSONObject.NULL : V.get("0C"));
             o.put("coolant", V.get("05") == null ? JSONObject.NULL : V.get("05"));
             try { Double fs = num("03"); o.put("closedLoop", fs != null && fs == 2); } catch (Exception ignored) {}
+            HealthBoard.Row result = HealthBoard.oxygenRow(o);
+            if (result.level.equals("none")) return result.verdict + " Previous readings are unchanged.";
             if (trip != null) o2tests.put(o);
             Store.saveJson(this, "last-o2.json", o);
-        } catch (Exception ignored) {}
+            return "O₂ test finished. " + result.verdict;
+        } catch (Exception ignored) { return "O₂ test inconclusive. Could not process the readings."; }
     }
 
     private JSONArray monitors(int[] st) {
@@ -624,7 +652,7 @@ public class LoggerService extends Service {
 
     private JSONArray toJson(List<String> l) { return l == null ? null : new JSONArray(l); }
 
-    private void takeSnapshot(String label) throws IOException {
+    private boolean takeSnapshot(String label) throws IOException {
         evt("snapshot", label);
         setStatus("Running health check (" + label + ")");
         JSONObject s = new JSONObject();
@@ -685,6 +713,7 @@ public class LoggerService extends Service {
         Store.saveLastHealth(this, s);
         healthText = Store.healthSummary(s);
         setStatus("Logging");
+        return !s.has("error") && s.has("status") && !s.isNull("stored") && !s.isNull("pending");
     }
 
     // ---------------------------------------------------------------- A/C test
@@ -695,7 +724,10 @@ public class LoggerService extends Service {
     private static final String[] AC_SAY = {"", "Keep the A/C OFF (fan can stay off)", "Turn the A/C ON: coldest setting, fan on medium", "Turn the A/C OFF again"};
 
     private void startAcTest() {
-        if (numOr("0C", 0) < 300) { acText = "A/C test needs the engine running. Start the engine and try again."; return; }
+        if (num("04") == null || numOr("05", 0) < 80) {
+            manual.finish("A/C test blocked. Need engine load and warm coolant readings.");
+            return;
+        }
         acLoad = new Stat[]{null, new Stat(), new Stat(), new Stat()};
         acRpm = new Stat[]{null, new Stat(), new Stat(), new Stat()};
         acVolt = new Stat[]{null, new Stat(), new Stat(), new Stat()};
@@ -707,23 +739,29 @@ public class LoggerService extends Service {
     }
 
     private void setAcPhase(int ph) {
-        testingAc = true; acPhase = ph; acPhaseStart = System.currentTimeMillis();
+        acPhase = ph; acPhaseStart = System.currentTimeMillis();
+        manual.update("Step " + ph + " of 3: " + AC_SAY[ph] + ". Stay parked.");
         if (ph >= 1 && ph <= 3) { acCoolStart[ph] = num("05"); evt("ac_test", "phase " + ph + ": " + AC_SAY[ph]); beep(); setStatus("A/C test: " + AC_SAY[ph]); }
     }
 
     private void acTick() {
         if (acPhase == 0) return;
-        if (acCancel) { acPhase = 0; testingAc = false; acText = "A/C test cancelled."; evt("ac_test", "cancelled"); setStatus("Logging"); return; }
+        if (acCancel || numOr("0D", -1) != 0 || num("04") == null) {
+            acPhase = 0;
+            manual.finish(acCancel ? "A/C test cancelled." : "A/C test stopped. Lost stationary or load reading.");
+            evt("ac_test", "cancelled");
+            setStatus("Logging");
+            return;
+        }
         long now = System.currentTimeMillis();
         double el = (now - acPhaseStart) / 1000.0;
-        double spd = numOr("0D", 0);
         Double load = num("04"), rpm = num("0C");
         acLoad[acPhase].add(load); acRpm[acPhase].add(rpm);
         if (volt != null) acVolt[acPhase].add(volt);
         if (acPhase == 2 && load != null) acOnLoad.add(new double[]{el, load});
         try { JSONArray r = new JSONArray(); r.put((Object) Double.valueOf(Stat.r(el + (acPhase == 1 ? 0 : acPhase == 2 ? 120 : 300)))); r.put(acPhase); r.put(load == null ? JSONObject.NULL : (Object) Double.valueOf(Stat.r(load))); r.put(rpm == null ? JSONObject.NULL : (Object) rpm); r.put(volt == null ? JSONObject.NULL : (Object) volt); acSamples.put(r); } catch (Exception ignored) {}
         int left = (int) Math.max(0, AC_SECS[acPhase] - el);
-        acText = "Step " + acPhase + " of 3: " + AC_SAY[acPhase] + "\n" + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + " left. Stay parked, engine idling, foot off the pedal." + (spd > 3 ? "\nCar is moving: stop for an accurate result." : "");
+        manual.update("Step " + acPhase + " of 3: " + AC_SAY[acPhase] + "\n" + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + " left. Stay parked, engine idling, foot off the pedal.");
         if (el >= AC_SECS[acPhase]) {
             if (acPhase < 3) setAcPhase(acPhase + 1);
             else finishAcTest();
@@ -731,7 +769,6 @@ public class LoggerService extends Service {
     }
 
     private void finishAcTest() {
-        testingAc = false;
         acPhase = 0;
         beep();
         JSONObject res = new JSONObject();
@@ -766,9 +803,9 @@ public class LoggerService extends Service {
             res.put("level", level); res.put("verdict", verdict);
             if (trip != null) trip.put("acTest", res);
             Store.saveJson(this, "last-ac.json", res);
-            acText = "A/C test finished. " + verdict;
+            manual.finish("A/C test finished. " + verdict);
             evt("ac_test", "finished: " + level);
-        } catch (Exception e) { acText = "A/C test failed: " + e.getMessage(); }
+        } catch (Exception e) { manual.finish("A/C test failed: " + e.getMessage()); }
         setStatus("Logging");
     }
 

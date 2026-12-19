@@ -130,13 +130,14 @@ internal fun Nearby(car: Car, back: () -> Unit) {
 }
 
 @Composable
-internal fun AskOwner(car: Car, back: () -> Unit) {
+internal fun AskOwner(car: Car, back: () -> Unit, library: () -> Unit) {
     val c = LocalContext.current
     var concern by remember { mutableStateOf("") }
     val model = listOf(car.year.toString(), car.make, car.model).joinToString(" ").trim()
     val facts = remember(car) { JSONObject().put("vehicle", model).put("fuel", car.fuel).put("scope", "Owner symptom only. No OBD confirmation.") }
     PrivateScreen()
     Page("Ask about a problem", model, back) {
+        Button(library) { Text("Chat with manual & service records") }
         Text("Describe the symptom. Most lighting faults are outside generic OBD coverage. Avoid driving when visibility or required lighting is affected.")
         OutlinedTextField(concern, { concern = it.take(240) }, Modifier.fillMaxWidth(), label = { Text("What happened?") }, placeholder = { Text("My high beam stopped working") })
         Text("External searches share the model and symptom. Forum posts are unverified.")

@@ -79,6 +79,7 @@ fun CarFileScreen(
                     }
                 }
             }
+            fullWidth { Button({ actions.onOpen(View.Library) }, Modifier.fillMaxWidth()) { Text("Chat with manual & service records") } }
             when (section) {
                 CarFileSection.Fuel -> fuel(fills, tank, actions) { deleting = it }
                 CarFileSection.Service -> fullWidth {

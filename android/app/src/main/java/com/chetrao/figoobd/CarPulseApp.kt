@@ -10,7 +10,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -152,9 +155,27 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
 
     val live = AppBridge.live(car)
     val testText = AppBridge.testText
-    fun needLogging(): Boolean {
-        if (!live.logging) toast(ctx, "Start logging first (Home tab)")
-        return live.logging
+    var showCheck by rememberSaveable(car.id) { mutableStateOf(false) }
+    fun requestTest(kind: ManualCheck.Kind) {
+        if (!live.logging) { toast(ctx, "Start logging first (Home tab)"); return }
+        if (!live.engineOn || live.speed != 0.0) {
+            toast(ctx, "Wait for live engine and stationary speed readings while parked.")
+            return
+        }
+        AppBridge.requestTest(kind)
+        showCheck = true
+    }
+    if (showCheck) {
+        val dismiss = { showCheck = false; refresh() }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("Diagnostics · ${car.label}") },
+            text = { Text(testText.ifBlank { "No test in progress. Check logging on Home." }) },
+            confirmButton = { TextButton(onClick = dismiss) { Text("Close panel") } },
+            dismissButton = {
+                if (AppBridge.testRunning) TextButton(onClick = AppBridge::cancelAcTest) { Text("Stop A/C test") }
+            },
+        )
     }
     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
     val start: () -> Unit = {
@@ -188,7 +209,8 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
         when (route) {
             View.Payment -> Payment(d.carsRaw, car, suggested, close)
             View.Maintenance -> Maintenance(d.carsRaw, close)
-            View.Ask -> AskOwner(car, close)
+            View.Ask -> AskOwner(car, close) { open(View.Library) }
+            View.Library -> DocumentChat(vehicle, close) { open(View.Manuals) }
             View.Nearby -> Nearby(car, close)
             View.Seller -> Seller(car, close)
             View.AI -> AiSettings(close)
@@ -230,8 +252,8 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
                 onDashboard = { route = View.Dashboard },
                 onStart = start,
                 onStop = { AppBridge.stopLogging(ctx); refresh() },
-                onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
-                onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
+                onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
+                onAcTest = { requestTest(ManualCheck.Kind.AC) },
                 onPickAdapter = { idle { editing = car } },
                 onOpenTrip = { openTrip = it.id },
                 onAnalyze = { reportDays = 7 },
@@ -244,9 +266,9 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
             HealthActions(
                 onAskOwner = { route = View.Ask },
                 onWorkshop = { route = View.Workshop },
-                onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
-                onO2Test = { if (needLogging()) { AppBridge.requestO2Test(); toast(ctx, "O2 test: hold about 2,000 rpm for 8 seconds") } },
-                onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
+                onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
+                onO2Test = { requestTest(ManualCheck.Kind.O2) },
+                onAcTest = { requestTest(ManualCheck.Kind.AC) },
                 onCancelTest = { AppBridge.cancelAcTest() },
                 onAnalyze = { reportDays = it },
             ),

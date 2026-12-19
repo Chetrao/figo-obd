@@ -84,6 +84,7 @@ object CarStore {
     }
 
     fun delete(c: Context, id: String) {
+        if (id.matches(Regex("[a-zA-Z0-9_-]{1,90}"))) PrivateFiles.remove(c, "library_$id")
         val l = cars(c).filter { it.id != id }
         saveCars(c, l)
         if (activeId(c) == id) l.firstOrNull()?.let { setActive(c, it.id) } ?: prefs(c).edit().remove("carId").remove("addr").apply()

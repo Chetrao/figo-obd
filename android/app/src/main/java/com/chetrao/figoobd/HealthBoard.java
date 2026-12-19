@@ -26,6 +26,21 @@ final class HealthBoard {
     private static int n(JSONObject m, String k) { JSONObject o = m == null ? null : m.optJSONObject(k); return o == null ? 0 : o.optInt("n"); }
     private static String when(long t) { return t <= 0 ? "" : " (" + new SimpleDateFormat("dd MMM HH:mm", Locale.US).format(new Date(t)) + ")"; }
 
+    static Row oxygenRow(JSONObject o2) {
+        String title = "Front O2 sensor response";
+        String about = "Only a switching sensor can be assessed this way. A workshop can confirm abnormal readings.";
+        if (o2 == null) return new Row(title, "none", "No usable O₂ test yet.", about);
+        int n = o2.optInt("n", -1), cr = o2.optInt("crossings", -1);
+        double min = o2.optDouble("min", Double.NaN), max = o2.optDouble("max", Double.NaN);
+        // A score needs at least one reading per second on average and valid PID 14 bounds.
+        if (n < 8 || o2.optInt("secs") != 8 || cr < 0 || cr >= n ||
+                !Double.isFinite(min) || !Double.isFinite(max) || min < 0 || max > 1.275 || min > max)
+            return new Row(title, "none", "Inconclusive. Too few or invalid O₂ readings.", about);
+        String level = max - min < 0.4 ? "bad" : cr >= 5 ? "ok" : cr >= 3 ? "watch" : "bad";
+        return new Row(title, level, String.format(Locale.US,
+                "%d switches in 8 s, range %.2f–%.2f V (%s)", cr, min, max, o2.optString("cond")), about);
+    }
+
     static List<Row> build(Context c) {
         List<Row> rows = new ArrayList<>();
         JSONObject h = Store.readJson(c, "last-health.json");
@@ -83,12 +98,7 @@ final class HealthBoard {
             rows.add(new Row("Idle quality & engine vacuum", lvl, String.format(Locale.US, "Idle %.0f rpm, wobble ±%.0f rpm, manifold %.0f kPa", ir, Double.isNaN(irs) ? 0 : irs, map), "Steady idle (wobble under ±40 rpm) and 25–40 kPa manifold pressure are healthy."));
         }
         // 6. Front O2 sensor speed
-        if (o2 == null) rows.add(new Row("Front O2 sensor response", "none", "Runs automatically when warm, or tap 'O2 sensor test'.", "A healthy sensor flips rich/lean quickly. A lazy one hurts mileage and the catalyst."));
-        else {
-            int cr = o2.optInt("crossings"); double mn = o2.optDouble("min", 0), mx = o2.optDouble("max", 0);
-            String lvl = mx - mn < 0.4 ? "bad" : cr >= 5 ? "ok" : cr >= 3 ? "watch" : "bad";
-            rows.add(new Row("Front O2 sensor response", lvl, String.format(Locale.US, "%d switches in 8 s, range %.2f–%.2f V (%s)", cr, mn, mx, o2.optString("cond")), "Healthy: swings ~0.1 to 0.8 V and switches several times in 8 s. Fewer switches at idle can be normal; recheck at 2,000–2,500 rpm."));
-        }
+        rows.add(oxygenRow(o2));
         // 7. Thermostat
         if (m == null || m.isNull("maxCoolant")) rows.add(new Row("Thermostat & cooling", "none", "Needs a drive from a cold start.", "Engine should reach 85–100 °C within ~10 minutes of driving and stay there."));
         else {
