@@ -77,6 +77,7 @@ fun CarDialog(start: Car, exists: Boolean, close: () -> Unit, save: (Car) -> Uni
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(start.name) }
     var make by remember { mutableStateOf(start.make) }
+    var category by remember { mutableStateOf(start.category) }
     var model by remember { mutableStateOf(start.model) }
     var year by remember { mutableStateOf(start.year.toString()) }
     var fuel by remember { mutableStateOf(start.fuel) }
@@ -91,7 +92,7 @@ fun CarDialog(start: Car, exists: Boolean, close: () -> Unit, save: (Car) -> Uni
         confirmButton = {
             TextButton(onClick = {
                 val o = odo.toDoubleOrNull() ?: 0.0
-                save(start.copy(name = name.trim(), make = make.trim(), model = model.trim(), year = year.toIntOrNull() ?: start.year, fuel = fuel,
+                save(start.copy(category = category, name = name.trim(), make = make.trim(), model = model.trim(), year = year.toIntOrNull() ?: start.year, fuel = fuel,
                     engineL = engine.toDoubleOrNull() ?: start.engineL, tankL = tank.toDoubleOrNull() ?: start.tankL, price = price.toDoubleOrNull() ?: start.price,
                     odoBase = o, odoBaseTime = System.currentTimeMillis(), adapter = adapter))
             }) { Text("Save") }
@@ -113,6 +114,13 @@ fun CarDialog(start: Car, exists: Boolean, close: () -> Unit, save: (Car) -> Uni
                     NumField("Year", year, { year = it }, Modifier.weight(1f).padding(end = 4.dp))
                     NumField("Engine (L)", engine, { engine = it }, Modifier.weight(1f))
                 }
+                Text("Vehicle type")
+                androidx.compose.foundation.layout.FlowRow {
+                    listOf("Car", "Traveller", "Bus", "Lorry", "Other").forEach { kind ->
+                        FilterChip(category == kind, { category = kind }, { Text(kind) })
+                    }
+                }
+                if (category != "Car") Text("For record keeping. Confirm compatible OBD-II hardware and vehicle support before logging.")
                 Text("Fuel", fontSize = 12.sp)
                 Row { listOf("Petrol", "Diesel", "CNG").forEach { o -> FilterChip(selected = fuel == o, onClick = { fuel = o }, label = { Text(o) }, modifier = Modifier.padding(end = 6.dp)) } }
                 Row {

@@ -2,37 +2,39 @@ package com.chetrao.figoobd
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.chetrao.figoobd.ui.shell.DetailShell
 import com.chetrao.figoobd.ui.model.Fmt
 import kotlinx.coroutines.*
+import org.json.JSONObject
+import org.json.JSONArray
+import android.content.Intent
 
 @Composable
 internal fun TripAnalysisScreen(car: Car, days: Int, back: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
+    PrivateScreen()
     val snapshot by produceState<AppBridge.ReviewData?>(null, car.id, days) {
         value = withContext(Dispatchers.IO) {
             try {
-                AppBridge.readReview(context, car.id, days)
+                AppBridge.readReview(context, car.id, days).also { result ->
+                    val summary = result.payload
+                    if (car.fuel in listOf("Diesel", "Petrol", "CNG")) summary?.put("fuelType", car.fuel)
+                    if (car.year in 1900..2100) summary?.put("modelYear", car.year)
+                    val count = runCatching { records(context, car.id).count { it.optString("kind") == "service" } }.getOrNull()
+                    if (count != null) summary?.put("serviceRecordsAllTime", count)
+                }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { AppBridge.ReviewData(null, 0) }
         }
     }
     val period = when (days) { 1 -> "Last 24 hours"; 7 -> "Last 7 days"; else -> "All trips" }
-    var preview by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf<String?>(null) }
-    var code by remember { mutableStateOf("") }
     DetailShell("Trip review", subtitle = car.label, onBack = back) { modifier ->
         Column(modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -58,41 +60,128 @@ internal fun TripAnalysisScreen(car: Car, days: Int, back: () -> Unit) {
             }
             Text("Totals use available readings. A dash means no reading. Trips without a car ID are excluded.",
                 style = MaterialTheme.typography.bodySmall)
-            Text("AI explanation", style = MaterialTheme.typography.titleLarge)
-            Text("OpenAI can explain recurring readings and suggest questions for your mechanic. This uses paid API credit. No data is sent until you confirm.")
-            Text("Your computer relays these totals and the latest ${data.getJSONArray("recentNewestFirst").length()} trip summaries. No names, VIN, timestamps or raw samples.")
-            OutlinedButton(onClick = { preview = !preview }, enabled = !busy) {
-                Text(if (preview) "Hide data" else "Review data before sending")
+            Questions(car, days, data)
+        }
+    }
+}
+
+@Composable
+internal fun Questions(car: Car, days: Int, data: JSONObject, demo: Boolean = false, initialQuestion: String? = null) {
+    val ctx = LocalContext.current
+    val c = ctx.applicationContext
+    val scope = rememberCoroutineScope()
+    val name = if (demo) "demoChat" else if (days == -1) "owner_${car.id}" else "chat_${car.id}"
+    var chats by remember { mutableStateOf(listOf<JSONObject>()) }
+    var message by remember { mutableStateOf("") }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(name) {
+        try {
+            chats = withContext(Dispatchers.IO) {
+                if (!PrivateFiles.exists(c, name)) emptyList()
+                else JSONArray(String(PrivateFiles.read(c, name))).rows()
             }
-            if (preview) {
-                SelectionContainer { Text(data.toString(2), style = MaterialTheme.typography.bodySmall) }
-                Text("Connect by USB and start the CarPulse relay on your computer. Enter its temporary eight-digit code here. Never enter an API key.")
-                OutlinedTextField(value = code, onValueChange = { s ->
-                    if (s.length <= 8 && s.all { it in '0'..'9' }) code = s
-                }, enabled = !busy, label = { Text("Relay code") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    modifier = Modifier.fillMaxWidth())
-                Button(enabled = code.length == 8 && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                    val pin = code
-                    busy = true
-                    report = null
-                    code = ""
-                    scope.launch {
+            loaded = true
+        } catch (_: Exception) { message = "Cannot read conversation. Clear local history to start again." }
+    }
+    var question by remember { mutableStateOf(initialQuestion ?: if (demo) "Which synthetic readings justify a cooling inspection?" else "What changed and what should I ask my mechanic?") }
+    var mode by remember { mutableStateOf(ReviewMode.Standard) }
+    var busy by remember { mutableStateOf(false) }
+    var partial by remember { mutableStateOf("") }
+    var forums by remember { mutableStateOf(false) }
+    var followUp by remember { mutableStateOf(false) }
+    val previous = chats.lastOrNull()?.takeIf { followUp && it.optInt("days") == days }
+    val payload = remember(question, previous, data) { Evidence.input(data, question, previous) }
+    var preview by remember(payload, mode, forums) { mutableStateOf(false) }
+    val spent = AnalysisClient.spent(c)
+    if (!demo) Panel("CarPulse field notes") {
+        Evidence.retrieve(data, question).forEach { Text(it.toString()) }
+        Text("General guidance only. Follow dashboard warnings and the vehicle manual.", style = MaterialTheme.typography.bodySmall)
+    }
+    Text(if (demo) "Ask about Van 07 · synthetic" else "Ask about this car", style = MaterialTheme.typography.titleLarge)
+    Text("OpenAI receives only the preview below. Leave out personal details, identifiers and keys. Confirm concerns with a mechanic.")
+    listOf("What should I ask my mechanic?", "How is my fuel use?", "Is there a cooling trend?").forEach {
+        AssistChip(onClick = { question = it }, enabled = !busy, label = { Text(it) })
+    }
+    OutlinedTextField(question, { question = it.take(400) }, Modifier.fillMaxWidth(),
+        enabled = !busy, label = { Text("Question") })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReviewMode.entries.forEach { m ->
+            FilterChip(mode == m, { mode = m }, enabled = !busy, label = { Text(m.name) })
+        }
+    }
+    if (chats.lastOrNull()?.optInt("days") == days) {
+        Row {
+            Checkbox(followUp, { followUp = it }, enabled = !busy)
+            Text("Include the last question and answer", Modifier.padding(top = 12.dp))
+        }
+    }
+    if (days == -1) {
+        FilterChip(forums, { forums = !forums }, enabled = !busy, label = { Text("Search owner forums with OpenAI") })
+        if (forums) Text("One web search with Reddit and Team-BHP. Search terms may go to search providers. Allow an extra ₹3 locally. Check sources and verify any claims.")
+    }
+    Text("${mode.model} · approx. ₹%.2f per question. ₹%.2f of ₹200 used this month.".format(
+        (AnalysisClient.estimate(mode, payload) + if (forums) 300 else 0) / 100.0, spent / 100.0))
+    if (spent >= 16000) Text("At least 80% of your local allowance is used.", color = MaterialTheme.colorScheme.error)
+    if (!PrivateFiles.exists(c, PrivateFiles.API)) {
+        Text("Save your key in Garage → AI configuration to ask OpenAI.")
+    } else {
+        OutlinedButton({ preview = !preview }, enabled = !busy) { Text(if (preview) "Hide preview" else "Preview data") }
+        if (preview) {
+            SelectionContainer { Text(payload, style = MaterialTheme.typography.bodySmall) }
+            Button(onClick = {
+                if (busy) return@Button
+                busy = true
+                message = ""
+                preview = false
+                val q = question
+                scope.launch {
+                    try {
+                        val answer = withContext(Dispatchers.IO) {
+                            val job = currentCoroutineContext()
+                            AnalysisClient.explain(c, mode, payload, forums = forums) { text ->
+                                job.ensureActive()
+                                scope.launch { partial = text }
+                            }
+                        }
+                        val next = (chats + JSONObject().put("question", q).put("answer", answer).put("days", days)).takeLast(20)
+                        chats = next
+                        question = ""
+                        followUp = false
                         try {
-                            report = withContext(Dispatchers.IO) { AnalysisClient.explain(data.toString(), pin) }
-                        } catch (e: CancellationException) { throw e }
-                        catch (_: Exception) {
-                            report = "Could not get a report. Check the USB relay and internet connection. A timed-out request may still incur a charge."
-                        } finally { busy = false; preview = false }
-                    }
-                }) { Text("Send summary to OpenAI") }
+                            withContext(Dispatchers.IO) { PrivateFiles.save(c, name, JSONArray(next).toString().toByteArray()) }
+                        } catch (_: Exception) { message = "Answer received but could not save history." }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: AiError) { message = e.hint }
+                    catch (_: Exception) { message = "Connection interrupted. Check internet and OpenAI usage before retrying." }
+                    finally { busy = false; partial = "" }
+                }
+            }, enabled = loaded && !busy && question.isNotBlank() && !question.contains("sk-") && spent < 20000) {
+                Text("Send to OpenAI · paid request")
             }
-            if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reviewing your trips…") }
-            report?.let {
-                SelectionContainer { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                Text("Confirm concerns with a qualified mechanic. Follow dashboard warnings and the owner’s manual.",
-                    style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (busy) { LinearProgressIndicator(); Text(partial.ifBlank { "Reviewing your trips…" }) }
+    if (message.isNotBlank()) Text(message)
+    if (chats.isNotEmpty() || (!loaded && message.isNotEmpty())) {
+        TextButton(enabled = !busy, onClick = {
+            runCatching { PrivateFiles.remove(c, name) }.onSuccess { chats = emptyList(); loaded = true; message = "" }
+                .onFailure { message = "Could not clear history." }
+        }) { Text("Clear this car’s chat history") }
+        chats.asReversed().forEach { item ->
+            Panel(item.optString("question")) {
+                Text(when (item.optInt("days")) { -1 -> "Owner question"; 0 -> "All trips"; 1 -> "24 hours"; else -> "7 days" })
+                val answer = item.optString("answer")
+                SelectionContainer { Text(answer.substringBefore("\n\nSources\n")) }
+                answer.substringAfter("\n\nSources\n", "").lines().filter { it.startsWith("https://") }.forEach { url ->
+                    TextButton({
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                            .onFailure { toast(ctx, "No browser available.") }
+                    }) { Text(url) }
+                }
+                TextButton({
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, answer), "Share answer"))
+                }) { Text("Share answer") }
             }
         }
     }

@@ -55,6 +55,10 @@ data class HomeState(
 )
 
 data class HomeActions(
+    val onAsk: () -> Unit = {},
+    val onDashboard: () -> Unit = {},
+    val widgets: List<com.chetrao.figoobd.ui.dashboard.Widget> = emptyList(),
+    val reminders: List<String> = emptyList(),
     val onStart: () -> Unit = {},
     val onStop: () -> Unit = {},
     val onFullCheck: () -> Unit = {},
@@ -84,10 +88,14 @@ fun HomeScreen(state: HomeState, actions: HomeActions = HomeActions(), onSelect:
                 }
             }
             item { LoggingCard(live, state.adapterPicked, actions) }
+            fullWidth { OutlinedButton(actions.onAsk) { Text("Ask about a problem") } }
+            actions.reminders.forEach { note -> fullWidth { Text(note, color = MaterialTheme.colorScheme.primary) } }
             item { HealthHero(state.health, live.logging, actions.onFullCheck) }
             nextAction(state, actions, onSelect)?.let { (title, body, label, go) ->
                 fullWidth { NextActionCard(title, body, label, go) }
             }
+            fullWidth { SectionHeader("Dashboard", actionLabel = "Customise", onAction = actions.onDashboard) }
+            if (actions.widgets.isNotEmpty()) fullWidth { com.chetrao.figoobd.ui.dashboard.DashboardWidgets(actions.widgets) }
             fullWidth { SectionHeader("Car health", actionLabel = "All checks", onAction = { onSelect(Tab.Health) }) }
             item { AcCoolingCard(acCoolingFrom(state.checks), onOpen = { onSelect(Tab.Health) }, onRunTest = actions.onAcTest) }
             topChecks(state.checks).forEach { c -> item(key = c.key) { CheckCard(c, onInfo = { onSelect(Tab.Health) }) } }

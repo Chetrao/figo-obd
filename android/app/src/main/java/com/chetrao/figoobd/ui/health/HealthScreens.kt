@@ -75,10 +75,13 @@ data class HealthState(
     val summary: HealthSummary,
     val checks: List<CheckItem>,
     val logging: Boolean,
-    val testText: String,   // guided A/C test instruction while it runs, else blank
+    val testText: String,
+    val testing: Boolean = false,   // guided A/C test instruction while it runs, else blank
 )
 
 data class HealthActions(
+    val onAskOwner: () -> Unit = {},
+    val onWorkshop: () -> Unit = {},
     val onFullCheck: () -> Unit = {},
     val onO2Test: () -> Unit = {},
     val onAcTest: () -> Unit = {},
@@ -93,7 +96,8 @@ fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), o
     var info by remember { mutableStateOf<CheckItem?>(null) }
     AppShell(Tab.Health, "Health", subtitle = "${state.car} · ${state.summary.lastCheck}", onSelect = onSelect) { m ->
         AdaptiveGrid(m, minCell = 340.dp) {
-            if (state.testText.isNotBlank()) fullWidth { RunningTest(state.testText, actions.onCancelTest) }
+            if (state.testing) fullWidth { RunningTest(state.testText, actions.onCancelTest) }
+            else if (state.testText.isNotBlank()) fullWidth { Text(state.testText) }
             fullWidth {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -108,6 +112,8 @@ fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), o
             group("Looking good", state.checks.filter { it.status == Status.Good }) { info = it }
             group("For information", state.checks.filter { it.status == Status.Unknown && it.statusLabel != null }) { info = it }
             group("Not measured yet", state.checks.filter { it.status == Status.Unknown && it.statusLabel == null }) { info = it }
+            fullWidth { Button(actions.onAskOwner) { Text("Ask about a problem") } }
+            fullWidth { OutlinedButton(actions.onWorkshop) { Text("Workshop report & re-check") } }
             fullWidth { SectionHeader("Tests you can run") }
             if (!state.logging) {
                 fullWidth {
@@ -119,7 +125,7 @@ fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), o
             }
             item { TestCard("Full health check", "Reads fault codes, self-tests and every sensor once. Engine running, car parked.", "about 1 min", state.logging, actions.onFullCheck) }
             item { TestCard("Oxygen sensor test", "Engine warm. When asked, hold about 2,000 rpm for 8 seconds.", "8 seconds", state.logging, actions.onO2Test) }
-            item { TestCard("A/C test", "Parked, engine warm and idling. Switch the A/C on and off when the app asks.", "7 min", state.logging && state.testText.isBlank(), actions.onAcTest) }
+            item { TestCard("A/C test", "Parked, engine warm and idling. Switch the A/C on and off when the app asks.", "7 min", state.logging && !state.testing, actions.onAcTest) }
             fullWidth { SectionHeader("Review my trips") }
             fullWidth { AnalysisCard(actions.onAnalyze) }
             fullWidth {

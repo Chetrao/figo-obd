@@ -31,11 +31,11 @@ cd android
 - `compileSdk` is 37, `targetSdk` stays 34.
 - **Screenshots:** Roborazzi turns every `@Preview` into a Robolectric test. PNGs go to `android/app/screenshots/` and `android/core/designsystem/screenshots/`. Both are git-ignored; CI uploads them as an artifact. Roborazzi 1.81.0 needs ComposablePreviewScanner **0.9.1** (newer versions crash it). Don't put `/` in a preview name, because it becomes a folder.
 - **Icons:** don't add `material-icons-extended` (it doubled the APK). Copy the icon's source file from that library into `core/designsystem/.../icon/` instead, and import it from there.
-- Screens under `app/.../ui/` take plain models (`ui/model/`) and callbacks; previews pass sample data from `ui/sample/SampleData.kt`. Home, Trips, Health, Car file (fuel) and Garage are live. Service history, documents, the dashboard editor, onboarding beyond the welcome step, and AI chat are previews only (`CarFileDesign`, `GarageDesign` and similar).
-- No unit tests or lint config yet, apart from the screenshot tests.
+- The Android runtime is wired by CarPulseApp.kt. See docs/trip-review.md for owner, workshop, fleet, demo, security and restore behaviour. Some older design previews still use sample content.
+- Run the trip and owner release tests listed in README.md before opening a PR.
 - `versionName` comes from `appVersionName` in `android/gradle.properties`. Builds get a `-test.<run>` suffix unless `RELEASE_BUILD=true`, which only the publish run sets. `versionCode` is the CI run number (`RUN_NUMBER`, default 1), so it always goes up. The app shows both at the bottom of the Garage tab.
 - `LoggerService.VERSION` (`carpulse-0.3`) is the **data-format** marker written into every trip file and export. It is not the app version: don't change it without a migration.
-- Both build types are signed with the committed `app/figo-debug.keystore` (password `android`). This keeps the signature the same across CI builds, so phones can install updates over the old version.
+- Debug uses the committed public test keystore for upgrade compatibility. The separate .owner release variant requires private signing. Do not run the manual public debug publishing job for this prototype.
 - CI (`.github/workflows/android.yml`) runs on every push and PR touching `android/**`. It builds a test APK and screenshots and uploads both as 14-day artifacts. Only a **manual run on main** publishes (see below).
 
 ## How to release
@@ -62,16 +62,16 @@ The app has two layers. A foreground service does all the Bluetooth and OBD work
   - It reconnects on link loss, runs `initElm`, then calls `pollCycle` in a loop.
   - It starts and ends trips automatically: a trip ends after 60 s of engine off or after 3 min without the scanner.
   - It also runs automatic snapshots, O2 tests, Mode 06 reads, and a guided A/C test. The A/C test is a phased state machine (`AC_SECS`, `AC_SAY`).
-  - It exposes state to the UI through `static volatile` fields (`status`, `liveText`, `liveMap`, `lastMetrics`, …) and a ring-buffer `LOG`.
+  - It exposes state to the UI through `static volatile` fields (`status`, `liveText`, `liveMap`, `testingAc`, …) and a ring-buffer `LOG`.
   - The UI asks for actions by setting static flags (`snapshotRequested`, `o2Requested`, `acRequested`, `acCancel`), which the worker thread picks up.
 - **`Stat.java`** is a running mean/SD accumulator. The service uses it for health metrics such as idle RPM, fuel trims and voltage. **`HealthBoard.java`** turns those metrics into rows with a verdict level of `ok`, `watch` or `bad`.
 - **`Store.java`** saves each trip as its own JSON file in `filesDir/trips/<id>.json`. It writes atomically (a `.tmp` file, then rename). `buildExport` writes exports to Downloads through MediaStore.
 - **`CarStore.kt`** holds the car profiles (`cars.json`), the fuel log per car (`fills_<carId>.json`), tank-to-tank economy (`tanks`), and trip summaries (cached by file).
   - **Important:** the service never reads the car profiles. It reads flat SharedPreferences (`"s"`: `addr`, `fuel`, `price`, `disp`, `cal`, `odo`, `carId`, …). `CarStore.sync()` copies the active car into those prefs, so any new per-car setting the service needs must be added to `sync()`.
   - `migrate()` turns the old single-car prefs into a car profile.
-- **`MainActivity.kt`** only runs `CarStore.migrate` and shows `CarPulseTheme { CarPulseApp() }`.
+- MainActivity.kt handles startup and single-car legacy health migration.
 - **`CarPulseApp.kt`** is the app root: five tabs (Home, Trips, Health, Car file, Garage), trip detail, and the dialogs. It reloads stored data on `Dispatchers.IO` every 10 s and after each change (`dataVersion`), and reads live values from the service every 1 s `tick`. With no car, it shows the welcome step.
-- **`AppBridge.kt`** is the only place the new UI touches `CarStore`, `HealthBoard`, `LoggerService` and `Store`. It turns their data into `ui/model` types and never changes file formats. It sits in the root package because the Java classes are package-private.
+- AppBridge.kt maps local data to UI models. Additional features use dedicated helpers such as Records.kt and JourneyEditor.kt.
 - **`Dialogs.kt`** holds `CarDialog` and `FillDialog`, unchanged from 0.3.
 - **`TripAnalysisScreen.kt`** shows a local per-car summary from `TripReport.java`. An optional, explicitly confirmed review uses the computer relay in `tools/trip_relay.py`. See [the test guide](docs/trip-review.md). Never put an API key in the APK.
 

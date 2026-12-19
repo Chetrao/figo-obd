@@ -36,6 +36,8 @@ data class TripItem(
     val revLimit: Int,
     val speedingMinutes: Double,
     val start: Long,
+    val parts: Int = 1,
+    val coach: String = "",
 )
 
 data class TripTotals(val trips: Int, val km: Double, val litres: Double, val cost: Double, val drivingMinutes: Double, val avgScore: Int?) {
@@ -82,6 +84,8 @@ data class FillItem(
     val litres: Double,
     val total: Double,
     val full: Boolean,
+    val estimated: Boolean = false,
+    val missed: Boolean = false,
 ) {
     val perLitre: Double get() = if (litres > 0) total / litres else 0.0
 }

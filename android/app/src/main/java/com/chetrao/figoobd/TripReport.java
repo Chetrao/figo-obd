@@ -13,7 +13,7 @@ final class TripReport {
     private final String carId;
     private final long from, until;
     private final int days;
-    private int count, distanceCount, fuelCount, coolantCount, lampTrips, lampChecked, scanned;
+    private int watchTrips, count, distanceCount, fuelCount, coolantCount, lampTrips, lampChecked, scanned;
     private double km, litres, peak = -Double.MAX_VALUE;
     private final JSONArray recent = new JSONArray();
     private final Map<String,Integer> codes = new TreeMap<>();
@@ -40,9 +40,12 @@ final class TripReport {
         double f = value(t, "fuel", 0, 10000);
         double c = value(t, "maxCoolant", -40, 215);
         JSONObject row = new JSONObject();
+        if (t.optBoolean("idleHeat")) { watchTrips++; row.put("risingAtIdle", true); }
         if (Double.isFinite(d)) { km += d; distanceCount++; row.put("km", round(d)); }
         if (Double.isFinite(f)) { litres += f; fuelCount++; row.put("litres", round(f)); }
         if (Double.isFinite(c)) { peak = Math.max(c, peak); coolantCount++; row.put("peakC", c); }
+        int steps = t.optInt("acSteps", -1);
+        if (steps >= 0 && steps <= 100000) row.put("inferredLoadSteps", steps);
         JSONObject metrics = t.optJSONObject("metrics");
         for (String name : new String[]{"voltRun","idleTrim","cruiseTrim","idleRpm"}) {
             JSONObject m = metrics == null ? null : metrics.optJSONObject(name);
@@ -80,7 +83,7 @@ final class TripReport {
     private static double round(double x) { return Math.round(x * 100) / 100.0; }
 
     JSONObject result() throws JSONException {
-        JSONObject result = new JSONObject().put("days", days).put("trips",count)
+        JSONObject result = new JSONObject().put("watchTrips", watchTrips).put("days", days).put("trips",count)
             .put("tripsWithDistance",distanceCount).put("tripsWithFuel",fuelCount)
             .put("tripsWithCoolant",coolantCount).put("lampChecked",lampChecked)
             .put("lampOnTrips",lampTrips).put("codeScans",scanned);

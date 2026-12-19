@@ -1,5 +1,6 @@
 package com.chetrao.figoobd.ui.garage
 
+import com.chetrao.figoobd.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -52,6 +53,7 @@ data class GarageActions(
     val onToggleLog: () -> Unit = {},
     val onSaveLog: () -> Unit = {},
     val onBattery: () -> Unit = {},
+    val onOpen: (View) -> Unit = {},
     val onExport: () -> Unit = {},
 )
 
@@ -62,6 +64,22 @@ fun GarageScreen(state: GarageState, actions: GarageActions = GarageActions(), o
         AdaptiveGrid(m, minCell = 360.dp) {
             fullWidth { SectionHeader("Your cars", actionLabel = "Add car", onAction = actions.onAddCar) }
             state.cars.forEach { c -> item(key = c.id) { CarRow(c, { actions.onSelectCar(c.id) }, { actions.onEditCar(c.id) }) } }
+            fullWidth { SectionHeader("Workspaces") }
+            fullWidth {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(View.Maintenance, View.Workshop, View.Fleet, View.Nearby, View.Demo).forEach { page ->
+                        OutlinedButton({ actions.onOpen(page) }) { Text(if (page == View.Demo) "Capstone demo" else page.name) }
+                    }
+                }
+            }
+            fullWidth { SectionHeader("Settings") }
+            fullWidth {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ actions.onOpen(View.AI) }) { Text("AI configuration") }
+                    OutlinedButton({ actions.onOpen(View.Dashboard) }) { Text("Dashboard") }
+                    OutlinedButton({ actions.onOpen(View.Trips) }) { Text("Trip gap & merging") }
+                }
+            }
             fullWidth { SectionHeader("Adapter") }
             item {
                 PlainCard {
@@ -113,10 +131,11 @@ fun GarageScreen(state: GarageState, actions: GarageActions = GarageActions(), o
                 PlainCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Saves every car, trip, fill-up and health check to one file in Downloads. Keep a copy before changing phones.",
+                            "Save private JSON to Downloads with vehicles, trips, health, fuel and service records. Keys, chats and attachment files stay on this phone.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Button(onClick = actions.onExport) { Text("Export all data") }
+                        Button(onClick = actions.onExport) { Text("Export garage") }
+                        OutlinedButton({ actions.onOpen(View.Backup) }) { Text("Restore backup") }
                     }
                 }
             }

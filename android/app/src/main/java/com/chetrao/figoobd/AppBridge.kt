@@ -49,10 +49,13 @@ object AppBridge {
 
     // ------------------------------------------------------------------ trips
     fun trips(c: Context, carId: String): List<TripItem> =
-        CarStore.trips(c).filter { it.carId == carId }.map { it.toItem() }
+        grouped(CarStore.trips(c).filter { it.carId == carId }, links(c, carId)).map { group ->
+            aggregate(group).toItem().copy(parts = group.size)
+        }
 
     private fun TripSum.toItem() = TripItem(
-        id = id, title = whenText(start), km = km, minutes = mins.toInt(),
+        coach = coachTip(extraIdle, extraLitres, extraCost, waits),
+        id = id, title = whenText(start) + if (stopped >= 1) " · stopped " + (stopped / 60).toInt() + " min" else "", km = km, minutes = mins.toInt(),
         kmpl = kmpl.takeUnless { it.isNaN() }, cost = cost, litres = fuelL, score = score.takeIf { it >= 0 }, tips = tips,
         speeds = speeds.map { it.second }, maxSpeed = maxSpd, idleMinutes = idleS / 60,
         idleCost = if (fuelL > 0) idleL * (cost / fuelL) else 0.0,
@@ -142,7 +145,7 @@ object AppBridge {
     fun live(car: Car?): LiveData {
         val running = LoggerService.instance != null
         val m = LoggerService.liveMap
-        val engineOn = running && m.containsKey("0C")
+        val engineOn = running && (m["0C"] ?: 0.0) > 300
         fun v(k: String) = if (running) m[k] else null
         return LiveData(
             logging = running, statusText = if (running) LoggerService.status else "Off", engineOn = engineOn,
@@ -161,7 +164,7 @@ object AppBridge {
     fun stopLogging(c: Context) { c.stopService(Intent(c, LoggerService::class.java)) }
 
     // ------------------------------------------------------------------ tests
-    val testRunning: Boolean get() = LoggerService.acText.isNotBlank()
+    val testRunning: Boolean get() = LoggerService.testingAc
     val testText: String get() = LoggerService.acText
     fun requestFullCheck() { LoggerService.snapshotRequested = true }
     fun requestO2Test() { LoggerService.o2Requested = true }
@@ -170,7 +173,7 @@ object AppBridge {
 
     // ------------------------------------------------------------------ fuel
     fun fills(c: Context, carId: String): List<FillItem> = CarStore.fills(c, carId).reversed().map {
-        FillItem(it.id, SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(it.time)), it.odo, it.litres, it.total, it.full)
+        FillItem(it.id, SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(it.time)), it.odo, it.litres, it.total, it.full, it.estimated, it.missed)
     }
 
     fun tankSummary(c: Context, car: Car): TankSummary? {
@@ -200,10 +203,15 @@ object AppBridge {
     internal suspend fun readReview(context: Context, carId: String, days: Int): ReviewData {
         val report = TripReport(carId, days, System.currentTimeMillis())
         var skipped = 0
-        for (file in Store.tripFiles(context)) {
+        val all = CarStore.trips(context)
+        skipped += (Store.tripFiles(context).size - all.size).coerceAtLeast(0)
+        val groups = grouped(all.filter { it.carId == carId && it.complete }, links(context, carId))
+        for (group in groups) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val trip = Store.read(file)
-            if (trip == null) skipped++ else report.add(trip)
+            val parts = group.mapNotNull { Store.read(java.io.File(Store.dir(context), it.id + ".json")) }
+            if (parts.size != group.size || parts.any { it.optString("carId") != carId || !it.optBoolean("ended", true) }) {
+                skipped++
+            } else report.add(joinedReport(parts))
         }
         return ReviewData(report.result(), skipped)
     }

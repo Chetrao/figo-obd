@@ -115,7 +115,7 @@ fun TripsScreen(
 
 /** Journey detail: score, numbers, speed over the trip, driving style and tips. */
 @Composable
-fun TripDetailScreen(trip: TripItem, onBack: () -> Unit = {}, onDelete: () -> Unit = {}) {
+fun TripDetailScreen(trip: TripItem, onEdit: () -> Unit = {}, onBack: () -> Unit = {}, onDelete: () -> Unit = {}) {
     var confirm by remember { mutableStateOf(false) }
     DetailShell(trip.title, subtitle = "${Fmt.n1(trip.km)} km in ${Fmt.minutes(trip.minutes.toDouble())}", onBack = onBack) { m ->
         AdaptiveGrid(m, minCell = 340.dp) {
@@ -146,6 +146,7 @@ fun TripDetailScreen(trip: TripItem, onBack: () -> Unit = {}, onDelete: () -> Un
                     MetricTile("Top speed", Fmt.n0(trip.maxSpeed), "km/h", Modifier.weight(1f))
                 }
             }
+            fullWidth { OutlinedButton(onEdit) { Text("Merge or split journeys") } }
             if (trip.speeds.size > 2) {
                 fullWidth {
                     PlainCard {
@@ -155,6 +156,10 @@ fun TripDetailScreen(trip: TripItem, onBack: () -> Unit = {}, onDelete: () -> Un
                         }
                     }
                 }
+            }
+            if (trip.coach.isNotBlank()) {
+                fullWidth { SectionHeader("Driving coach") }
+                fullWidth { PlainCard { Text(trip.coach, Modifier.padding(16.dp)) } }
             }
             fullWidth { SectionHeader("Driving style") }
             fullWidth {
@@ -173,7 +178,7 @@ fun TripDetailScreen(trip: TripItem, onBack: () -> Unit = {}, onDelete: () -> Un
                 trip.tips.forEach { item { Tip(it) } }
             }
             fullWidth {
-                OutlinedButton(onClick = { confirm = true }, Modifier.fillMaxWidth()) {
+                if (trip.parts > 1) Text("Split the journey to delete individual trips.") else OutlinedButton(onClick = { confirm = true }, Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp)); Text("Delete this trip", Modifier.padding(start = 6.dp))
                 }
             }

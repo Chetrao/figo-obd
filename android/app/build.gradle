@@ -18,7 +18,17 @@ android {
     versionCode run
     versionName releaseBuild ? appVersion : "${appVersion}-test.${run}"
   }
+  // Owner builds install alongside the legacy test app. No private key lives in Git.
+  def ownerStore = System.getenv("CARPULSE_STORE")
   signingConfigs {
+    if (ownerStore) {
+      owner {
+        storeFile file(ownerStore)
+        storePassword System.getenv("CARPULSE_STORE_PASSWORD")
+        keyAlias System.getenv("CARPULSE_ALIAS") ?: "carpulse"
+        keyPassword System.getenv("CARPULSE_KEY_PASSWORD") ?: System.getenv("CARPULSE_STORE_PASSWORD")
+      }
+    }
     fixed {
       storeFile file('figo-debug.keystore')
       storePassword 'android'
@@ -28,7 +38,11 @@ android {
   }
   buildTypes {
     debug { signingConfig signingConfigs.fixed }
-    release { signingConfig signingConfigs.fixed; minifyEnabled false }
+    release {
+      applicationIdSuffix ".owner"
+      if (ownerStore) signingConfig signingConfigs.owner
+      minifyEnabled false
+    }
   }
   compileOptions {
     sourceCompatibility JavaVersion.VERSION_17

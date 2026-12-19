@@ -48,7 +48,7 @@ public class LoggerService extends Service {
     static volatile boolean acRequested = false;
     static volatile boolean acCancel = false;
     static volatile String acText = "";
-    static volatile JSONObject lastMetrics = null;
+    static volatile boolean testingAc;
     static final java.util.concurrent.ConcurrentHashMap<String, Double> liveMap = new java.util.concurrent.ConcurrentHashMap<>();
     private static final ArrayDeque<String> LOG = new ArrayDeque<>();
 
@@ -75,10 +75,11 @@ public class LoggerService extends Service {
     private final JSONObject carInfo = new JSONObject();
 
     // trip
+    private Journey journey = new Journey();
     private JSONObject trip;
     private JSONArray samples, events, snapshots, o2tests;
     private List<String> cols;
-    private long tripStart, lastTick, lastSample, lastEvt, lastSave, offSince, lostAt, lastO2;
+    private long tripStart, lastTick, lastSample, lastEvt, lastSave, lastO2;
     private double dist, fuel, idle, idleFuel, moving, maxSpd, maxRpm;
     private Double maxCoolant;
     private Integer warmAt;
@@ -158,6 +159,7 @@ public class LoggerService extends Service {
         if (elm != null) elm.close();
         endTrip("logging stopped");
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        acText = ""; testingAc = acRequested = acCancel = false;
         status = "Stopped";
         liveMap.clear();
         instance = null;
@@ -193,8 +195,6 @@ public class LoggerService extends Service {
                 if (!carReady) {
                     if (initElm()) {
                         carReady = true;
-                        if (trip != null && lostAt > 0) evt("link", "reconnected after " + (System.currentTimeMillis() - lostAt) / 1000 + " s");
-                        lostAt = 0;
                         setStatus("Logging");
                     } else {
                         setStatus("Scanner connected, car not answering (engine off?)");
@@ -209,7 +209,7 @@ public class LoggerService extends Service {
                 if (elm != null) elm.close();
                 elm = null;
                 carReady = false;
-                if (trip != null && lostAt == 0) { lostAt = System.currentTimeMillis(); evt("link", "lost connection"); }
+                checkLost();
                 setStatus("Scanner lost, retrying");
                 sleep(3000);
             } catch (Exception e) {
@@ -220,19 +220,30 @@ public class LoggerService extends Service {
     }
 
     private void checkLost() {
-        if (trip != null) {
-            if (lostAt == 0) { lostAt = System.currentTimeMillis(); evt("link", "lost connection"); }
-            else if (System.currentTimeMillis() - lostAt > 180000) endTrip("scanner gone for 3 min");
+        liveMap.clear();
+        V.clear();
+        volt = null;
+        pauseJourney();
+    }
+
+    private void pauseJourney() {
+        if (acPhase > 0) {
+            acPhase = 0;
+            testingAc = false;
+            acText = "Test interrupted. Restart while parked.";
         }
+        if (trip == null) return;
+        long now = System.currentTimeMillis();
+        if (!journey.paused()) evt("pause", "engine off or signal lost");
+        journey.pause(now);
+        lastTick = 0;
+        if (journey.expired(now, prefs.getInt("gap", 10))) endTrip("pause expired");
+        else saveTripMaybe();
     }
 
     private void tickEngineOff() {
         try { java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+\\.\\d)\\s*V").matcher(cmd("ATRV", 2000)); if (m.find()) { voltOff = Double.parseDouble(m.group(1)); saveMetrics(); } } catch (Exception ignored) {}
-        if (trip != null) {
-            if (offSince == 0) offSince = System.currentTimeMillis();
-            else if (System.currentTimeMillis() - offSince > 60000) endTrip("engine off for 60 s");
-            saveTripMaybe();
-        }
+        checkLost();
     }
 
     private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) {} }
@@ -365,7 +376,8 @@ public class LoggerService extends Service {
         cols.addAll(pollable());
         dist = fuel = idle = idleFuel = moving = maxSpd = maxRpm = 0;
         maxCoolant = null; warmAt = null; hardAcc = hardBrk = 0;
-        lastTick = lastSample = lastEvt = lastSave = offSince = lostAt = 0;
+        lastTick = lastSample = lastEvt = lastSave = 0;
+        journey = new Journey();
         startSnapDone = warmSnapDone = false;
         idleRpm = new Stat(); idleMap = new Stat(); idleTrim = new Stat(); idleLtft = new Stat(); idleLoad = new Stat();
         cruiseTrim = new Stat(); cruiseLtft = new Stat(); voltRun = new Stat();
@@ -390,19 +402,19 @@ public class LoggerService extends Service {
     private void tripTick(double lph) {
         long now = System.currentTimeMillis();
         double rpm = numOr("0C", 0), spd = numOr("0D", 0);
-        if (trip == null) { if (rpm > 300) newTrip(); else return; }
+        if (rpm <= 300) { pauseJourney(); return; }
+        if (trip != null && journey.expired(now, prefs.getInt("gap", 10))) endTrip("pause expired");
+        if (trip == null) newTrip();
+        if (journey.paused()) evt("resume", "stopped " + journey.resume(now) / 1000 + " s");
+        journey.observe(now, num("0D"), num("05"), num("04"), num("0B"));
         double dt = lastTick == 0 ? 0 : Math.min(15, (now - lastTick) / 1000.0);
         lastTick = now;
-        if (rpm > 300) {
-            offSince = 0;
+        {
             dist += spd * dt / 3600;
             fuel += lph * dt / 3600;
             if (spd < 2) { idle += dt; idleFuel += lph * dt / 3600; } else moving += dt;
             maxSpd = Math.max(maxSpd, spd);
             maxRpm = Math.max(maxRpm, rpm);
-        } else {
-            if (offSince == 0) offSince = now;
-            if (now - offSince > 60000) { endTrip("engine off for 60 s"); return; }
         }
         Double ct = num("05");
         if (ct != null) {
@@ -453,7 +465,9 @@ public class LoggerService extends Service {
         JSONObject m = new JSONObject();
         try {
             m.put("time", System.currentTimeMillis());
-            m.put("tripMins", trip == null ? 0 : (System.currentTimeMillis() - tripStart) / 60000.0);
+            m.put("idleHeat", journey.idleHeat);
+            m.put("acSteps", journey.acSteps);
+            m.put("tripMins", (moving + idle) / 60);
             if (idleRpm != null) {
                 m.put("idleRpm", idleRpm.json()); m.put("idleMap", idleMap.json()); m.put("idleTrim", idleTrim.json());
                 m.put("idleLtft", idleLtft.json()); m.put("idleLoad", idleLoad.json());
@@ -470,7 +484,7 @@ public class LoggerService extends Service {
     private void saveMetrics() {
         JSONObject m = metricsJson();
         if (trip == null && idleRpm == null && voltOff == null) return;
-        lastMetrics = m;
+
         Store.saveJson(this, "last-metrics.json", m);
     }
 
@@ -483,6 +497,9 @@ public class LoggerService extends Service {
         try {
             trip.put("end", System.currentTimeMillis());
             trip.put("ended", ended);
+            trip.put("pausedSeconds", journey.stopTime(System.currentTimeMillis()) / 1000.0);
+            trip.put("idleHeat", journey.idleHeat);
+            trip.put("acSteps", journey.acSteps);
             trip.put("dist", dist); trip.put("fuel", fuel); trip.put("idle", idle); trip.put("idleFuel", idleFuel);
             trip.put("moving", moving); trip.put("maxSpd", maxSpd); trip.put("maxRpm", maxRpm);
             trip.put("maxCoolant", maxCoolant == null ? JSONObject.NULL : maxCoolant);
@@ -500,7 +517,7 @@ public class LoggerService extends Service {
         JSONObject t = fillTrip(true);
         saveMetrics();
         trip = null;
-        offSince = 0; lostAt = 0;
+
         if (dist > 0.05 || samples.length() > 30 || snapshots.length() > 0) Store.saveTrip(this, t);
         else Store.deleteTrip(this, t.optString("id"));
         tripText = "Last trip saved: " + String.format(Locale.US, "%.2f km, %d samples", dist, samples.length());
@@ -690,13 +707,13 @@ public class LoggerService extends Service {
     }
 
     private void setAcPhase(int ph) {
-        acPhase = ph; acPhaseStart = System.currentTimeMillis();
+        testingAc = true; acPhase = ph; acPhaseStart = System.currentTimeMillis();
         if (ph >= 1 && ph <= 3) { acCoolStart[ph] = num("05"); evt("ac_test", "phase " + ph + ": " + AC_SAY[ph]); beep(); setStatus("A/C test: " + AC_SAY[ph]); }
     }
 
     private void acTick() {
         if (acPhase == 0) return;
-        if (acCancel) { acPhase = 0; acText = "A/C test cancelled."; evt("ac_test", "cancelled"); setStatus("Logging"); return; }
+        if (acCancel) { acPhase = 0; testingAc = false; acText = "A/C test cancelled."; evt("ac_test", "cancelled"); setStatus("Logging"); return; }
         long now = System.currentTimeMillis();
         double el = (now - acPhaseStart) / 1000.0;
         double spd = numOr("0D", 0);
@@ -714,6 +731,7 @@ public class LoggerService extends Service {
     }
 
     private void finishAcTest() {
+        testingAc = false;
         acPhase = 0;
         beep();
         JSONObject res = new JSONObject();
@@ -759,7 +777,7 @@ public class LoggerService extends Service {
         for (Map.Entry<String, Object> e : V.entrySet()) { if (e.getValue() instanceof Double) liveMap.put(e.getKey(), (Double) e.getValue()); else liveMap.remove(e.getKey()); }
         if (volt != null) liveMap.put("volt", volt);
         liveMap.put("lph", lph);
-        if (trip != null) { liveMap.put("tripKm", dist); liveMap.put("tripL", fuel); liveMap.put("tripS", (System.currentTimeMillis() - tripStart) / 1000.0); liveMap.put("tripIdleS", idle); } else { liveMap.remove("tripKm"); liveMap.remove("tripS"); }
+        if (trip != null) { liveMap.put("tripKm", dist); liveMap.put("tripL", fuel); liveMap.put("tripS", moving + idle); liveMap.put("tripIdleS", idle); } else { liveMap.remove("tripKm"); liveMap.remove("tripS"); liveMap.remove("tripL"); liveMap.remove("tripIdleS"); }
         StringBuilder sb = new StringBuilder();
         String[] order = {"0C", "0D", "05", "07", "06", "0B", "10", "11", "04", "0F", "0E", "14", "15", "03"};
         for (String p : order) {
