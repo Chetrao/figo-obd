@@ -199,6 +199,7 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
             View.Demo -> Capstone(close)
             View.Backup -> Restore(close)
             View.Trips -> JourneyEditor(car, openTrip, close)
+            View.Manuals -> ManualsRoute(car, close)
             null -> Unit
         }
         return

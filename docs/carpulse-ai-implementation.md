@@ -44,6 +44,11 @@ If the command is missing, reopen the project in a fresh Claude Code session or 
 Update these boxes as work proceeds. For each, append changed paths, test names and results, outstanding checks and the next action. Inspect source and test results on resume. Partial work stays unchecked.
 
 - [ ] 1. Manual import, retrieval and evidence-backed questions
+  - *Progress (2026-12-19, uncommitted on `feature/carpulse-ai-owner`):* local path works end to end. Car file → Documents → **Owner manual** opens `View.Manuals`.
+  - *Changed:* `android/app/src/main/java/com/chetrao/figoobd/manual/ManualIndex.kt` (scoped chunker, BM25 + exact-code retriever, answerer with clarify/abstain, citation check, index codec), `manual/ManualStore.kt` (PdfBox-Android extraction with limits, encrypted per-car shelf: editions, active choice, dedupe by SHA-256, replace/reindex/delete, evidence log, page renderer), `Manuals.kt` (Keystore vault, per-install owner id, route), `ui/manual/ManualScreens.kt` (list, ask/answer with sources and **Open page**, import confirmation, progress/cancel, page view), `Workspaces.kt`, `CarPulseApp.kt`, `ui/carfile/FuelScreen.kt`, `res/values/strings.xml` (`mn_*`), `app/build.gradle` and `gradle/libs.versions.toml` (pdfbox-android 2.0.27.0, Apache-2.0, BouncyCastle excluded).
+  - *Tests:* `ManualIndexTest` 13/13, `ManualShelfTest` 9/9, `PdfExtractTest` 4/4 (synthetic PDFs, incl. empty-password encryption without BouncyCastle). Full `:app:testDebugUnitTest` 220 tests, 0 failures. `assembleDebug` and `recordRoborazziDebug` pass. Zipped debug APK 14.6 MB vs 11.7 MB on main.
+  - *Outstanding:* on-device OCR for scanned pages (scanned-only files are rejected with a clear message for now); Astra DB server option with in-memory adapter; optional paid send of selected excerpts through `AnalysisClient` with cost preview and `CitationCheck`; evidence-log screen; check on a phone with a real manual.
+  - *Next action:* OCR fallback, then the server API with the in-memory adapter.
 - [ ] 2. Visible diagnostics and vehicle identity
 - [ ] 3. Photo questions and roadside guidance
 - [ ] 4. Nearby assistance and provider onboarding

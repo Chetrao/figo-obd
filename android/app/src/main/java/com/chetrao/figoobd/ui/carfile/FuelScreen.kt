@@ -90,7 +90,10 @@ fun CarFileScreen(
                     }
                 }
                 CarFileSection.Documents -> fullWidth {
-                    Button({ actions.onOpen(View.Documents) }) { Text("Document wallet & expiry dates") }
+                    Column {
+                        Button({ actions.onOpen(View.Documents) }) { Text("Document wallet & expiry dates") }
+                        OutlinedButton({ actions.onOpen(View.Manuals) }) { Text("Owner manual · ask with page references") }
+                    }
                 }
             }
         }
