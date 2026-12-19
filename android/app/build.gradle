@@ -73,6 +73,10 @@ dependencies {
   implementation libs.androidx.compose.ui.tooling.preview
   implementation libs.androidx.activity.compose
   implementation libs.androidx.core.ktx
+  implementation(libs.pdfbox.android) {
+      // BouncyCastle is only for certificate-encrypted PDFs; owner manuals use none, and it adds ~30 MB.
+      exclude group: 'org.bouncycastle'
+  }
   debugImplementation libs.androidx.compose.ui.tooling
   debugImplementation libs.androidx.compose.ui.test.manifest
 

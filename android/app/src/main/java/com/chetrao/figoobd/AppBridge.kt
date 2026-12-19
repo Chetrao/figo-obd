@@ -164,12 +164,12 @@ object AppBridge {
     fun stopLogging(c: Context) { c.stopService(Intent(c, LoggerService::class.java)) }
 
     // ------------------------------------------------------------------ tests
-    val testRunning: Boolean get() = LoggerService.testingAc
-    val testText: String get() = LoggerService.acText
-    fun requestFullCheck() { LoggerService.snapshotRequested = true }
-    fun requestO2Test() { LoggerService.o2Requested = true }
-    fun requestAcTest() { LoggerService.acCancel = false; LoggerService.acRequested = true }
-    fun cancelAcTest() { LoggerService.acCancel = true }
+    val testRunning: Boolean get() = LoggerService.instance?.manual?.acRunning() == true
+    val testText: String get() = LoggerService.instance?.manual?.text(android.os.SystemClock.elapsedRealtime()).orEmpty()
+    internal fun requestTest(kind: ManualCheck.Kind) {
+        LoggerService.instance?.manual?.request(kind, android.os.SystemClock.elapsedRealtime())
+    }
+    fun cancelAcTest() { LoggerService.instance?.acCancel = true }
 
     // ------------------------------------------------------------------ fuel
     fun fills(c: Context, carId: String): List<FillItem> = CarStore.fills(c, carId).reversed().map {

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bengaluru household demo (UI brief Step 1). English source strings, ready for a
+  values-kn/strings.xml translation. Amounts, distances and dates are passed in already
+  formatted (Indian digit grouping, km, "14 Dec 2026"), so translators only move them.
+  Document text quoted from an invoice or certificate is data, not a string here: it must
+  stay exactly as printed.
+-->
+<resources>
+    <!-- Shared -->
+    <string name="bh_title">Bengaluru household</string>
+    <string name="bh_demo_banner">Bengaluru · Demo data</string>
+    <string name="bh_demo_banner_body">Every car, workshop, price, document and date here is made up. Nothing leaves this phone.</string>
+    <string name="bh_amount_rupees">₹%1$s</string>
+    <string name="bh_distance_km">%1$s km</string>
+    <string name="bh_today">Today %1$s</string>
+    <string name="bh_back">Back</string>
+    <string name="bh_unit_km">km</string>
+
+    <!-- Household -->
+    <string name="bh_cars_heading">Cars</string>
+    <string name="bh_car_selected">%1$s, selected</string>
+    <string name="bh_car_not_selected">%1$s, not selected</string>
+    <string name="bh_tasks_heading">Open for %1$s</string>
+    <string name="bh_task_estimate_title">Estimate to review</string>
+    <string name="bh_task_estimate_body">Quoted by %1$s on %2$s.</string>
+    <string name="bh_task_estimate_hint">One item may repeat work done six weeks ago.</string>
+    <string name="bh_task_puc_title">PUC due in %1$d days</string>
+    <string name="bh_task_puc_body">Certificate valid until %1$s.</string>
+    <string name="bh_review_estimate">Review estimate</string>
+    <string name="bh_review_certificate">Review certificate</string>
+    <string name="bh_no_tasks_title">Nothing open for %1$s</string>
+    <string name="bh_no_tasks_body">The %1$s estimate and PUC reminder stay with that car. Switch back to see them.</string>
+    <string name="bh_task_for">For %1$s</string>
+
+    <!-- Estimate -->
+    <string name="bh_estimate_title">Estimate · %1$s</string>
+    <string name="bh_estimate_subtitle">%1$s · %2$s · %3$s</string>
+    <string name="bh_quoted_total">Quoted total</string>
+    <string name="bh_quoted_total_note">Original estimate, unchanged. %1$d items add up to %2$s.</string>
+    <string name="bh_lines_heading">Items</string>
+    <string name="bh_flag_possible_repeat">Possible repeat</string>
+    <string name="bh_flag_prior_inspection">Inspected before</string>
+    <string name="bh_flag_prior_recommendation">Recommended before</string>
+    <string name="bh_flag_no_match">No earlier record</string>
+    <string name="bh_line_expand">Show what was done before</string>
+    <string name="bh_line_collapse">Hide what was done before</string>
+    <string name="bh_state_expanded">Expanded</string>
+    <string name="bh_state_collapsed">Collapsed</string>
+    <string name="bh_compare_before">Earlier invoice</string>
+    <string name="bh_compare_now">This estimate</string>
+    <string name="bh_compare_where">%1$s · %2$s · %3$s</string>
+    <string name="bh_note_possible_repeat">Replaced %1$s ago. Ask why it needs replacing again.</string>
+    <string name="bh_note_prior_inspection">An inspection does not change the last confirmed oil change. Ask for this variant\'s service schedule.</string>
+    <string name="bh_note_prior_recommendation">Recommended before, not done. Ask for a measurement or recent tyre work.</string>
+    <string name="bh_note_no_match">No earlier record. That does not show the work is needed or unneeded. You can ask for an itemised breakdown.</string>
+    <string name="bh_see_prior_invoice">See prior invoice</string>
+
+    <!-- Work type labels -->
+    <string name="bh_work_replaced">Replaced</string>
+    <string name="bh_work_inspected">Inspected</string>
+    <string name="bh_work_recommended">Recommended</string>
+    <string name="bh_work_quoted_replace">Quoted · replace</string>
+    <string name="bh_work_quoted_service">Quoted · service</string>
+    <string name="bh_work_label">Work type: %1$s</string>
+
+    <!-- Evidence -->
+    <string name="bh_evidence_title">Prior invoice</string>
+    <string name="bh_evidence_subtitle">Engine air filter · possible repeat</string>
+    <string name="bh_evidence_original_wording">Original wording</string>
+    <string name="bh_evidence_source">%1$s · %2$s · %3$s · page %4$d</string>
+    <string name="bh_evidence_since">Since replacement</string>
+    <string name="bh_evidence_since_caption">%1$s then, %2$s on this estimate.</string>
+    <string name="bh_evidence_uncertain_heading">Why this match is uncertain</string>
+    <string name="bh_reason_wording">The wording differs: “air cleaner element” and “engine air filter” usually mean the same part, but the invoice does not say.</string>
+    <string name="bh_reason_no_part_number">Neither document gives a part number.</string>
+    <string name="bh_reason_cabin_filter">A cabin (A/C) filter is a different part. If the earlier job was the cabin filter, this is not a repeat.</string>
+    <string name="bh_reason_dusty_use">Very dusty driving can justify an early change. Only the workshop can say what they saw.</string>
+    <string name="bh_question_heading">Question for the workshop</string>
+    <string name="bh_question_filter">Can you show me why the filter needs replacing again?</string>
+    <string name="bh_question_note">Adding it keeps it on this phone. Nothing is sent.</string>
+    <string name="bh_add_question">Add question for workshop</string>
+    <string name="bh_question_added">Question added</string>
+
+    <!-- PUC -->
+    <string name="bh_puc_title">PUC certificate · %1$s</string>
+    <string name="bh_puc_car_heading">This car</string>
+    <string name="bh_puc_car_facts">%1$s · %2$s · %3$s</string>
+    <string name="bh_puc_car_source">Fuel and emission class from the RC (%1$s). Not inferred from the model year.</string>
+    <string name="bh_puc_expiry">Valid until</string>
+    <string name="bh_puc_status_heading">Certificate status</string>
+    <string name="bh_puc_status_due">Due in %1$d days</string>
+    <string name="bh_puc_status_retest">Retest needed</string>
+    <string name="bh_puc_status_wrong_car">Wrong car</string>
+    <string name="bh_puc_status_confirmed">Renewed</string>
+    <string name="bh_puc_verdict_due">Your current certificate ends on %1$s.</string>
+    <string name="bh_puc_verdict_retest">The test on %1$s failed. The previous certificate still ends on %2$s.</string>
+    <string name="bh_puc_verdict_wrong_car">This certificate is for the %1$s, not the %2$s. The %2$s task stays open.</string>
+    <string name="bh_puc_verdict_confirmed">You confirmed a passing certificate, valid until %1$s. Only the %2$s reminder changed.</string>
+    <string name="bh_puc_worry_due">Book a test before the date on the certificate. The app does not issue or verify certificates.</string>
+    <string name="bh_puc_worry_retest">Get the cause checked, then retest. The failed result stays in history.</string>
+    <string name="bh_puc_worry_wrong_car">Nothing changed for either car. Check the registration on the certificate.</string>
+    <string name="bh_puc_worry_confirmed">The earlier certificate and the failed test stay in history.</string>
+    <string name="bh_puc_history_heading">History</string>
+    <string name="bh_puc_history_passed">Passed · valid until %1$s</string>
+    <string name="bh_puc_history_failed">Failed test</string>
+    <string name="bh_puc_history_source">%1$s · %2$s</string>
+    <string name="bh_puc_where_heading">Where to test</string>
+    <string name="bh_puc_official_list">Official centre list</string>
+    <string name="bh_puc_official_list_body">Parivahan. Karnataka was not in its state list when this demo was made.</string>
+    <string name="bh_puc_karnataka_contacts">Karnataka Transport contacts</string>
+    <string name="bh_puc_karnataka_contacts_body">Ask your RTO which centres are authorised.</string>
+    <string name="bh_puc_nearby_heading">Nearby (sample results)</string>
+    <string name="bh_puc_unverified">Authorisation unverified</string>
+    <string name="bh_puc_centre_line">%1$s · %2$s</string>
+    <string name="bh_puc_rule_note">Dates come from the certificate itself. Rules checked against the Karnataka circular of 2 Jul 2020; recheck with the RTO.</string>
+
+    <!-- Outcome -->
+    <string name="bh_outcome_title">Where things stand · %1$s</string>
+    <string name="bh_outcome_nothing_sent">Nothing was sent</string>
+    <string name="bh_outcome_local">On this phone only</string>
+    <string name="bh_outcome_nothing_sent_body">No message went to the workshop or anyone else. Share the questions yourself when you are ready.</string>
+    <string name="bh_outcome_questions_heading">Open workshop questions</string>
+    <string name="bh_outcome_question_item">%1$s · %2$s</string>
+    <string name="bh_outcome_no_questions">No questions yet.</string>
+    <string name="bh_outcome_next_heading">Next date for the %1$s</string>
+    <string name="bh_outcome_next_puc">PUC certificate ends</string>
+    <string name="bh_outcome_records_heading">What changed</string>
+    <string name="bh_outcome_records_draft">Estimate decisions are a draft. No service date was reset.</string>
+    <string name="bh_outcome_records_original">The original estimate is kept as received.</string>
+    <string name="bh_outcome_records_other_car">The %1$s was not changed.</string>
+    <string name="bh_outcome_saving_note">A question is not a saving. Nothing is counted as money saved.</string>
+    <string name="bh_replay">Replay the case</string>
+    <string name="bh_reset_demo">Reset demo</string>
+
+    <!-- Car file → Manuals (owner manual import and evidence-backed answers) -->
+    <string name="mn_title">Owner manuals</string>
+    <string name="mn_empty_title">No manual for the %1$s yet</string>
+    <string name="mn_empty_body">Add the owner manual PDF for this car. CarPulse reads it on this phone and answers from its pages, with the page number each time.</string>
+    <string name="mn_add">Add manual</string>
+    <string name="mn_editions">Editions for this car</string>
+    <string name="mn_privacy">Manuals are stored encrypted on this phone and are not backed up or sent anywhere. Answers come only from the manual you chose as active.</string>
+    <string name="mn_delete_title">Delete this manual?</string>
+    <string name="mn_delete_body">%1$s and the answers quoted from it will be removed from this phone. Your trips, fills and health history are not touched.</string>
+    <string name="mn_delete">Delete</string>
+    <string name="mn_keep">Keep</string>
+    <string name="mn_ok">OK</string>
+    <string name="mn_importing">Reading %1$s</string>
+    <string name="mn_import_pages">Page %1$d of %2$d</string>
+    <string name="mn_import_note">Nothing is saved until every page is read. Cancel leaves your current manuals as they were.</string>
+    <string name="mn_cancel">Cancel</string>
+    <string name="mn_ask_title">Ask the %1$s manual</string>
+    <string name="mn_ask_label">Your question</string>
+    <string name="mn_ask_hint">For example: what does the red thermometer light mean?</string>
+    <string name="mn_ask">Search the manual</string>
+    <string name="mn_ask_offline">Works offline. Only the manual\'s own words are shown, with the page.</string>
+    <string name="mn_kind_answered">Found in the manual</string>
+    <string name="mn_kind_clarify">Needs a detail</string>
+    <string name="mn_kind_abstain">Not in this manual</string>
+    <string name="mn_from_manual">From: %1$s</string>
+    <string name="mn_page">Page %1$s</string>
+    <string name="mn_warning">Warning</string>
+    <string name="mn_open_page">Open page</string>
+    <string name="mn_open_page_desc">Open manual page %1$s</string>
+    <string name="mn_safety_note">If a red warning light is on, the car feels wrong or you smell burning, stop safely and get help. This is the manual\'s guidance, not a diagnosis.</string>
+    <string name="mn_active">Active</string>
+    <string name="mn_unreadable">%1$d pages had no readable text (likely scanned). Answers cannot cite them.</string>
+    <string name="mn_edit">Details</string>
+    <string name="mn_reindex">Re-read</string>
+    <string name="mn_replace">Replace</string>
+    <string name="mn_confirm_title">Check before adding</string>
+    <string name="mn_replace_title">Replace this edition</string>
+    <string name="mn_file_facts">%1$s · %2$s</string>
+    <string name="mn_for_car">Will be added to: %1$s</string>
+    <string name="mn_replacing">Replaces: %1$s. The old edition stays until the new one is fully read.</string>
+    <string name="mn_confirm_body">Check which cars this manual covers. CarPulse asks you first when a question does not match this car\'s year, fuel or variant.</string>
+    <string name="mn_f_make">Make</string>
+    <string name="mn_f_model">Model</string>
+    <string name="mn_f_year_from">From year</string>
+    <string name="mn_f_year_to">To year</string>
+    <string name="mn_f_fuel">Fuel (optional)</string>
+    <string name="mn_f_variant">Variant (optional)</string>
+    <string name="mn_f_market">Market</string>
+    <string name="mn_f_edition">Edition or print date (optional)</string>
+    <string name="mn_years_invalid">Enter a four-digit year, or leave it blank.</string>
+    <string name="mn_import">Read and add</string>
+    <string name="mn_quoted">Quoted passage</string>
+    <string name="mn_page_image">Manual page %1$s</string>
+</resources>

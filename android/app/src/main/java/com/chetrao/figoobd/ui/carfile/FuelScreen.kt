@@ -79,6 +79,7 @@ fun CarFileScreen(
                     }
                 }
             }
+            fullWidth { Button({ actions.onOpen(View.Library) }, Modifier.fillMaxWidth()) { Text("Chat with manual & service records") } }
             when (section) {
                 CarFileSection.Fuel -> fuel(fills, tank, actions) { deleting = it }
                 CarFileSection.Service -> fullWidth {
@@ -90,7 +91,10 @@ fun CarFileScreen(
                     }
                 }
                 CarFileSection.Documents -> fullWidth {
-                    Button({ actions.onOpen(View.Documents) }) { Text("Document wallet & expiry dates") }
+                    Column {
+                        Button({ actions.onOpen(View.Documents) }) { Text("Document wallet & expiry dates") }
+                        OutlinedButton({ actions.onOpen(View.Manuals) }) { Text("Owner manual · ask with page references") }
+                    }
                 }
             }
         }

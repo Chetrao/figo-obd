@@ -124,7 +124,7 @@ fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), o
                 }
             }
             item { TestCard("Full health check", "Reads fault codes, self-tests and every sensor once. Engine running, car parked.", "about 1 min", state.logging, actions.onFullCheck) }
-            item { TestCard("Oxygen sensor test", "Engine warm. When asked, hold about 2,000 rpm for 8 seconds.", "8 seconds", state.logging, actions.onO2Test) }
+            item { TestCard("Oxygen sensor test", "Stay parked with the engine warm and idling. Requires a supported switching sensor.", "8 seconds", state.logging, actions.onO2Test) }
             item { TestCard("A/C test", "Parked, engine warm and idling. Switch the A/C on and off when the app asks.", "7 min", state.logging && !state.testing, actions.onAcTest) }
             fullWidth { SectionHeader("Review my trips") }
             fullWidth { AnalysisCard(actions.onAnalyze) }
