@@ -2,7 +2,7 @@
 
 ## Class demo in 90 seconds
 
-1. On Android 0.6.0-test.32 or a later build containing this work, open **Car file → Chat with manual & service records → Try a synthetic Figo example**. The sample has no connection to your real car. Tap **Find evidence**.
+1. On Android 0.6.0-test.33 or a later build containing this work, open **Car file → Chat with manual & service records → Try a synthetic Figo example**. The sample has no connection to your real car. Tap **Find evidence**.
 2. Ask “Was the air filter replaced?” Read the bill date and odometer. Then ask “Was the gear oil changed?” Point to the distinction between inspected and changed. Ask “Which brake pads?” to show missing evidence. Each turn searches afresh. Repeat the part name in follow-ups.
 3. Tap **Explain with AI or Langflow** only when you want an external answer. Check all extracts first. The default OpenAI route uses the app's existing AI settings and may incur charges. Alternatively choose **Use my Langflow server** below. Offline search needs neither a server nor a key.
 4. For real documents, exit the example and check the active vehicle. Choose **Add or manage owner manual**, select a text PDF for that vehicle and confirm the variant. Return to chat after import. Add one redacted text PDF or UTF-8 TXT bill at a time under **Manage sources**. Existing service entries also participate. Scans need OCR or a typed entry. Chat bill imports do not change maintenance dates or the seller report. Keep the originals.

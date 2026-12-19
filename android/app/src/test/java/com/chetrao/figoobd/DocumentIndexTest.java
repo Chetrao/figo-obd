@@ -18,7 +18,7 @@ public class DocumentIndexTest {
         assertTrue(index.search(index.getSample(), "Which brake pads?").isEmpty());
         assertTrue(index.search(index.getSample(), "cabin air filter").isEmpty());
     }
-    @Test public void isolatesPagesAndSkipsUnmatchedInput() {
+    @Test public void isolatesPagesAndSkipsUnmatchedInput() throws org.json.JSONException {
         Source source = new Source("Bill 2", List.of("", "irrelevant private information", "Gear oil inspected"));
         List<Passage> hits = index.search(List.of(Source.Companion.from(source.json())), "gear oil");
         assertEquals("Bill 2 · p. 3", hits.get(0).getSource());
