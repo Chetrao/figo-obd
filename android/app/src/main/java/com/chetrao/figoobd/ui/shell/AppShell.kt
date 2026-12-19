@@ -1,6 +1,11 @@
 package com.chetrao.figoobd.ui.shell
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.dp
+import com.chetrao.figoobd.core.designsystem.icon.outlined.AutoAwesome
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -25,6 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.chetrao.figoobd.core.designsystem.theme.CarPulseTheme
 import androidx.compose.foundation.isSystemInDarkTheme
+
+// The host supplies the same car-scoped chat to every tab. Previews have no navigation.
+internal val LocalAskAI = staticCompositionLocalOf<() -> Unit> { {} }
+internal val tabPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp)
 
 /** The five top-level destinations. "Car file" holds service history, documents and fuel. */
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -64,6 +73,15 @@ fun AppShell(
         },
     ) {
         Scaffold(
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = LocalAskAI.current,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                    text = { Text("Ask AI") },
+                )
+            },
             topBar = {
                 TopAppBar(
                     title = {

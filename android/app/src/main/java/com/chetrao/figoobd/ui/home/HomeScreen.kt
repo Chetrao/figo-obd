@@ -75,7 +75,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions = HomeActions(), onSelect:
         Tab.Home, state.car, subtitle = state.carDetail, onSelect = onSelect,
         actions = { IconButton(onClick = actions.onAnalyze) { Icon(Icons.Outlined.AutoAwesome, contentDescription = "Review my trips") } },
     ) { m ->
-        AdaptiveGrid(m, minCell = 420.dp) {
+        AdaptiveGrid(m, contentPadding = com.chetrao.figoobd.ui.shell.tabPadding, minCell = 420.dp) {
             if (live.engineOn) {
                 fullWidth {
                     LiveStrip(

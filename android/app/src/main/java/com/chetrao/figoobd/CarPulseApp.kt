@@ -15,6 +15,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.chetrao.figoobd.ui.shell.LocalAskAI
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -204,6 +206,7 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
     }
     val open: (View) -> Unit = { route = it }
     val vehicle = fleetCar ?: car
+    val chat = remember(car.id) { OwnerChatState() }
     if (route != null) {
         BackHandler { close() }
         when (route) {
@@ -242,70 +245,74 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
 
     BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
     val select: (Tab) -> Unit = { tab = it }
-    when (tab) {
-        Tab.Home -> HomeScreen(
-            HomeState(car.label, d.carDetail, car.adapter.isNotBlank(), live, d.summary, d.checks, d.trips.firstOrNull()),
-            HomeActions(
-                onAsk = { route = View.Ask },
-                widgets = OwnerDashboard.widgets(car, OwnerDashboard.selected(ctx, car.id)),
-                reminders = d.reminders,
-                onDashboard = { route = View.Dashboard },
-                onStart = start,
-                onStop = { AppBridge.stopLogging(ctx); refresh() },
-                onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
-                onAcTest = { requestTest(ManualCheck.Kind.AC) },
-                onPickAdapter = { idle { editing = car } },
-                onOpenTrip = { openTrip = it.id },
-                onAnalyze = { reportDays = 7 },
-            ),
-            select,
-        )
-        Tab.Trips -> TripsScreen(car.label, d.trips, d.week, d.month, onOpen = { openTrip = it.id }, onSelect = select)
-        Tab.Health -> HealthScreen(
-            HealthState(car.label, d.summary, d.checks, live.logging, testText, AppBridge.testRunning),
-            HealthActions(
-                onAskOwner = { route = View.Ask },
-                onWorkshop = { route = View.Workshop },
-                onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
-                onO2Test = { requestTest(ManualCheck.Kind.O2) },
-                onAcTest = { requestTest(ManualCheck.Kind.AC) },
-                onCancelTest = { AppBridge.cancelAcTest() },
-                onAnalyze = { reportDays = it },
-            ),
-            select,
-        )
-        Tab.CarFile -> CarFileScreen(
-            car.label, d.fills, d.tank,
-            FuelActions(
-                onOpen = open,
-                onPayment = { suggested = null; route = View.Payment },
-                onAddFill = { addingFill = true },
-                onDeleteFill = { f -> AppBridge.deleteFill(ctx, car.id, f.id); refresh() },
-                onCalibrate = { factor -> AppBridge.calibrate(ctx, car, factor); toast(ctx, "Fuel estimate calibrated"); refresh() },
-            ),
-            onSelect = select,
-        )
-        Tab.Garage -> GarageScreen(
-            GarageState(
-                cars = d.cars, adapterName = d.adapterName, logging = live.logging, loggingStatus = live.statusText,
-                batteryAllowed = d.batteryAllowed, version = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
-                log = if (showLog) AppBridge.adapterLog() else null,
-            ),
-            GarageActions(
-                onOpen = open,
-                onSelectCar = { id -> idle { AppBridge.setActiveCar(ctx, id); refresh() } },
-                onEditCar = { id -> idle { editing = d.carsRaw.firstOrNull { it.id == id } } },
-                onAddCar = { idle { editing = Car() } },
-                onChangeAdapter = { idle { editing = car } },
-                onToggleLog = { showLog = !showLog },
-                onSaveLog = { try { toast(ctx, "Saved " + AppBridge.exportLog(ctx)) } catch (e: Exception) { toast(ctx, "Failed: " + e.message) } },
-                onBattery = { AppBridge.openBatterySettings(ctx) },
-                onExport = { idle { uiScope.launch {
-                    try { toast(ctx, "Saved " + withContext(Dispatchers.IO) { AppBridge.exportAll(ctx) } + " in Downloads") }
-                    catch (_: Exception) { toast(ctx, "Could not export. Check available storage.") }
-                } } },
-            ),
-            select,
-        )
+    val askAI = remember(chat) { { chat.visible = true } }
+    if (chat.visible) OwnerChatPopup(car, chat, open)
+    CompositionLocalProvider(LocalAskAI provides askAI) {
+        when (tab) {
+            Tab.Home -> HomeScreen(
+                HomeState(car.label, d.carDetail, car.adapter.isNotBlank(), live, d.summary, d.checks, d.trips.firstOrNull()),
+                HomeActions(
+                    onAsk = askAI,
+                    widgets = OwnerDashboard.widgets(car, OwnerDashboard.selected(ctx, car.id)),
+                    reminders = d.reminders,
+                    onDashboard = { route = View.Dashboard },
+                    onStart = start,
+                    onStop = { AppBridge.stopLogging(ctx); refresh() },
+                    onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
+                    onAcTest = { requestTest(ManualCheck.Kind.AC) },
+                    onPickAdapter = { idle { editing = car } },
+                    onOpenTrip = { openTrip = it.id },
+                    onAnalyze = { reportDays = 7 },
+                ),
+                select,
+            )
+            Tab.Trips -> TripsScreen(car.label, d.trips, d.week, d.month, onOpen = { openTrip = it.id }, onSelect = select)
+            Tab.Health -> HealthScreen(
+                HealthState(car.label, d.summary, d.checks, live.logging, testText, AppBridge.testRunning),
+                HealthActions(
+                    onAskOwner = askAI,
+                    onWorkshop = { route = View.Workshop },
+                    onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
+                    onO2Test = { requestTest(ManualCheck.Kind.O2) },
+                    onAcTest = { requestTest(ManualCheck.Kind.AC) },
+                    onCancelTest = { AppBridge.cancelAcTest() },
+                    onAnalyze = { reportDays = it },
+                ),
+                select,
+            )
+            Tab.CarFile -> CarFileScreen(
+                car.label, d.fills, d.tank,
+                FuelActions(
+                    onOpen = open,
+                    onPayment = { suggested = null; route = View.Payment },
+                    onAddFill = { addingFill = true },
+                    onDeleteFill = { f -> AppBridge.deleteFill(ctx, car.id, f.id); refresh() },
+                    onCalibrate = { factor -> AppBridge.calibrate(ctx, car, factor); toast(ctx, "Fuel estimate calibrated"); refresh() },
+                ),
+                onSelect = select,
+            )
+            Tab.Garage -> GarageScreen(
+                GarageState(
+                    cars = d.cars, adapterName = d.adapterName, logging = live.logging, loggingStatus = live.statusText,
+                    batteryAllowed = d.batteryAllowed, version = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    log = if (showLog) AppBridge.adapterLog() else null,
+                ),
+                GarageActions(
+                    onOpen = open,
+                    onSelectCar = { id -> idle { AppBridge.setActiveCar(ctx, id); refresh() } },
+                    onEditCar = { id -> idle { editing = d.carsRaw.firstOrNull { it.id == id } } },
+                    onAddCar = { idle { editing = Car() } },
+                    onChangeAdapter = { idle { editing = car } },
+                    onToggleLog = { showLog = !showLog },
+                    onSaveLog = { try { toast(ctx, "Saved " + AppBridge.exportLog(ctx)) } catch (e: Exception) { toast(ctx, "Failed: " + e.message) } },
+                    onBattery = { AppBridge.openBatterySettings(ctx) },
+                    onExport = { idle { uiScope.launch {
+                        try { toast(ctx, "Saved " + withContext(Dispatchers.IO) { AppBridge.exportAll(ctx) } + " in Downloads") }
+                        catch (_: Exception) { toast(ctx, "Could not export. Check available storage.") }
+                    } } },
+                ),
+                select,
+            )
+        }
     }
 }

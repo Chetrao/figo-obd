@@ -63,6 +63,31 @@ private fun runFlow(endpoint: String, token: String, input: String): String {
     } finally { http.disconnect() }
 }
 
+internal fun ownerSources(c: Context, carId: String): Pair<List<Source>, List<Source>> {
+    val file = "library_$carId"
+    val library = if (PrivateFiles.exists(c, file))
+        JSONArray(String(PrivateFiles.read(c, file))).rows().map { Source.from(it) }
+    else emptyList()
+    val entries = records(c, carId).filter { it.optString("kind") == "service" }.mapIndexed { i, r ->
+        Source("Service ${i+1}", listOf(listOf(r.optString("date"), r.optString("odo") + " km",
+            r.optString("title"), r.optString("notes")).joinToString(" • ")))
+    }
+    return library to entries
+}
+
+internal fun matchOwnerSources(c: Context, car: Car, question: String, sources: List<Source>,
+                              sample: Boolean): Pair<List<Passage>, String> {
+    val bills = DocumentIndex.search(sources, question)
+    if (sample) return bills to ""
+    val answer = Manuals.shelf(c).ask(car.id, Manuals.facts(car), question).second
+    val pages = if (answer.outcome == Outcome.Answered) answer.sources.map {
+        Passage("Manual · PDF p. ${it.page + 1}", it.quote, 1.0)
+    } else emptyList()
+    val notice = if (answer.outcome == Outcome.Clarify || answer.sources.any { it.warning })
+        answer.message else ""
+    return (bills.take(2) + pages + bills.drop(2)).take(5) to notice
+}
+
 @Composable
 internal fun DocumentChat(car: Car, back: () -> Unit, manuals: () -> Unit) {
     PrivateScreen()
@@ -99,16 +124,9 @@ internal fun DocumentChat(car: Car, back: () -> Unit, manuals: () -> Unit) {
     }
     LaunchedEffect(file) {
         work {
-            library = withContext(Dispatchers.IO) {
-                if (PrivateFiles.exists(c, file)) JSONArray(String(PrivateFiles.read(c, file))).rows().map { Source.from(it) }
-                else emptyList()
-            }
-            entries = withContext(Dispatchers.IO) {
-                records(c, car.id).filter { it.optString("kind") == "service" }.mapIndexed { i, r ->
-                    Source("Service ${i+1}", listOf(listOf(r.optString("date"), r.optString("odo") + " km",
-                        r.optString("title"), r.optString("notes")).joinToString(" • ")))
-                }
-            }
+            val sources = withContext(Dispatchers.IO) { ownerSources(c, car.id) }
+            library = sources.first
+            entries = sources.second
             activeManual = withContext(Dispatchers.IO) {
                 Manuals.shelf(c).shelf(car.id).active?.let { "Active manual • ${it.pages} pages" } ?: "No active manual"
             }
@@ -160,16 +178,10 @@ internal fun DocumentChat(car: Car, back: () -> Unit, manuals: () -> Unit) {
                     val q = question.trim()
                     val sources = if (sample) DocumentIndex.sample else library + entries
                     work {
-                        val bills = withContext(Dispatchers.Default) { DocumentIndex.search(sources, q) }
-                        val answer = if (sample) null else withContext(Dispatchers.IO) {
-                            Manuals.shelf(c).ask(car.id, Manuals.facts(car), q).second
+                        val (hits, notice) = withContext(Dispatchers.IO) {
+                            matchOwnerSources(c, car, q, sources, sample)
                         }
-                        val pages = if (answer?.outcome == Outcome.Answered) answer.sources.map {
-                            Passage("Manual · PDF p. ${it.page + 1}", it.quote, 1.0)
-                        } else emptyList()
-                        if (answer != null && (answer.outcome == Outcome.Clarify || answer.sources.any { it.warning }))
-                            status = answer.message
-                        val hits = (bills.take(2) + pages + bills.drop(2)).take(5)
+                        status = notice
                         history = (listOf(Exchange(q, hits)) + history).take(5)
                         preview = false
                         question = ""
