@@ -71,7 +71,7 @@ fun CarFileScreen(
     var section by rememberSaveable { mutableStateOf(initial) }
     var deleting by remember { mutableStateOf<FillItem?>(null) }
     AppShell(Tab.CarFile, "Car file", subtitle = car, onSelect = onSelect) { m ->
-        AdaptiveGrid(m, minCell = 340.dp) {
+        AdaptiveGrid(m, contentPadding = com.chetrao.figoobd.ui.shell.tabPadding, minCell = 340.dp) {
             fullWidth {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     CarFileSection.entries.forEachIndexed { i, s ->

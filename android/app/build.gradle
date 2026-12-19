@@ -59,6 +59,7 @@ roborazzi {
   generateComposePreviewRobolectricTests.includePrivatePreviews.set(true)
 }
 tasks.withType(Test).configureEach {
+  testLogging { exceptionFormat = "full" }
   systemProperty "robolectric.pixelCopyRenderMode", "hardware"
   maxHeapSize = "3g"
 }

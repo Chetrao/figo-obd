@@ -81,7 +81,7 @@ fun TripsScreen(
     var period by rememberSaveable { mutableIntStateOf(0) }
     val t = if (period == 0) week else month
     AppShell(Tab.Trips, "Trips", subtitle = car, onSelect = onSelect) { m ->
-        AdaptiveGrid(m, minCell = 340.dp) {
+        AdaptiveGrid(m, contentPadding = com.chetrao.figoobd.ui.shell.tabPadding, minCell = 340.dp) {
             fullWidth {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf("This week", "This month").forEachIndexed { i, l ->
