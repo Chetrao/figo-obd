@@ -34,12 +34,13 @@ class OwnerChatTest {
             }
         }
         ui.waitForIdle()
-        val launcher = ui.onNodeWithText("Ask AI")
+        ui.onNodeWithText("Ask AI", useUnmergedTree = true).assertIsDisplayed()
+        val launcher = ui.onNodeWithContentDescription("Ask AI")
         launcher.assertHasClickAction()
         launcher.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         launcher.performClick()
         ui.runOnIdle { assertTrue(state.visible) }
-        ui.onNodeWithText("CarPulse AI").assertExists()
+        ui.onNodeWithText("CarPulse AI").assertIsDisplayed()
         ui.onNode(hasSetTextAction()).assertIsEnabled().assertWidthIsAtLeast(48.dp)
         ui.onNodeWithContentDescription("Send question").assertIsNotEnabled()
         ui.onNode(hasSetTextAction()).performTextInput("Why is my car running hot?")
@@ -51,7 +52,7 @@ class OwnerChatTest {
         }
         ui.onNodeWithContentDescription("Close chat").performClick()
         ui.onNodeWithText("CarPulse AI").assertDoesNotExist()
-        ui.onNodeWithText("Ask AI").performClick()
+        launcher.performClick()
         ui.onNodeWithText("Follow up").assertExists()
     }
 }

@@ -27,6 +27,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.chetrao.figoobd.core.designsystem.theme.CarPulseTheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -76,6 +78,7 @@ fun AppShell(
             floatingActionButton = {
                 ExtendedFloatingActionButton(
                     onClick = LocalAskAI.current,
+                    modifier = Modifier.semantics { contentDescription = "Ask AI" },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
