@@ -182,6 +182,7 @@ private val sampleHome = HomeState(
     health = Sample.summary, checks = Sample.checkItems, lastTrip = Sample.tripItems.first(),
 )
 
+@Preview(name = "Home with Ask AI", widthDp = 390, heightDp = 844)
 @ScreenPreviews
 @Composable
 private fun HomePreview() = ScreenPreview { HomeScreen(sampleHome) }
