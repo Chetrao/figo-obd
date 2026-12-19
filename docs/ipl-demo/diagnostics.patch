@@ -1,0 +1,495 @@
+diff --git a/android/app/src/main/java/com/chetrao/figoobd/AppBridge.kt b/android/app/src/main/java/com/chetrao/figoobd/AppBridge.kt
+index 8d0c7bb..647dc65 100644
+--- a/android/app/src/main/java/com/chetrao/figoobd/AppBridge.kt
++++ b/android/app/src/main/java/com/chetrao/figoobd/AppBridge.kt
+@@ -164,12 +164,12 @@ object AppBridge {
+     fun stopLogging(c: Context) { c.stopService(Intent(c, LoggerService::class.java)) }
+
+     // ------------------------------------------------------------------ tests
+-    val testRunning: Boolean get() = LoggerService.testingAc
+-    val testText: String get() = LoggerService.acText
+-    fun requestFullCheck() { LoggerService.snapshotRequested = true }
+-    fun requestO2Test() { LoggerService.o2Requested = true }
+-    fun requestAcTest() { LoggerService.acCancel = false; LoggerService.acRequested = true }
+-    fun cancelAcTest() { LoggerService.acCancel = true }
++    val testRunning: Boolean get() = LoggerService.instance?.manual?.acRunning() == true
++    val testText: String get() = LoggerService.instance?.manual?.text(android.os.SystemClock.elapsedRealtime()).orEmpty()
++    internal fun requestTest(kind: ManualCheck.Kind) {
++        LoggerService.instance?.manual?.request(kind, android.os.SystemClock.elapsedRealtime())
++    }
++    fun cancelAcTest() { LoggerService.instance?.acCancel = true }
+
+     // ------------------------------------------------------------------ fuel
+     fun fills(c: Context, carId: String): List<FillItem> = CarStore.fills(c, carId).reversed().map {
+diff --git a/android/app/src/main/java/com/chetrao/figoobd/CarPulseApp.kt b/android/app/src/main/java/com/chetrao/figoobd/CarPulseApp.kt
+index 4a4cf53..1b2dcc3 100644
+--- a/android/app/src/main/java/com/chetrao/figoobd/CarPulseApp.kt
++++ b/android/app/src/main/java/com/chetrao/figoobd/CarPulseApp.kt
+@@ -10,7 +10,10 @@ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -152,9 +155,27 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
+
+     val live = AppBridge.live(car)
+     val testText = AppBridge.testText
+-    fun needLogging(): Boolean {
+-        if (!live.logging) toast(ctx, "Start logging first (Home tab)")
+-        return live.logging
++    var showCheck by rememberSaveable(car.id) { mutableStateOf(false) }
++    fun requestTest(kind: ManualCheck.Kind) {
++        if (!live.logging) { toast(ctx, "Start logging first (Home tab)"); return }
++        if (!live.engineOn || live.speed != 0.0) {
++            toast(ctx, "Wait for live engine and stationary speed readings while parked.")
++            return
++        }
++        AppBridge.requestTest(kind)
++        showCheck = true
++    }
++    if (showCheck) {
++        val dismiss = { showCheck = false; refresh() }
++        AlertDialog(
++            onDismissRequest = dismiss,
++            title = { Text("Diagnostics · ${car.label}") },
++            text = { Text(testText.ifBlank { "No test in progress. Check logging on Home." }) },
++            confirmButton = { TextButton(onClick = dismiss) { Text("Close panel") } },
++            dismissButton = {
++                if (AppBridge.testRunning) TextButton(onClick = AppBridge::cancelAcTest) { Text("Stop A/C test") }
++            },
++        )
+     }
+     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
+     val start: () -> Unit = {
+@@ -229,8 +250,8 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
+                 onDashboard = { route = View.Dashboard },
+                 onStart = start,
+                 onStop = { AppBridge.stopLogging(ctx); refresh() },
+-                onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
+-                onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
++                onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
++                onAcTest = { requestTest(ManualCheck.Kind.AC) },
+                 onPickAdapter = { idle { editing = car } },
+                 onOpenTrip = { openTrip = it.id },
+                 onAnalyze = { reportDays = 7 },
+@@ -243,9 +264,9 @@ fun CarPulseApp(sharedAmount: Double? = null, consumed: () -> Unit = {}) {
+             HealthActions(
+                 onAskOwner = { route = View.Ask },
+                 onWorkshop = { route = View.Workshop },
+-                onFullCheck = { if (needLogging()) { AppBridge.requestFullCheck(); toast(ctx, "Health check requested") } },
+-                onO2Test = { if (needLogging()) { AppBridge.requestO2Test(); toast(ctx, "O2 test: hold about 2,000 rpm for 8 seconds") } },
+-                onAcTest = { if (needLogging()) AppBridge.requestAcTest() },
++                onFullCheck = { requestTest(ManualCheck.Kind.FULL) },
++                onO2Test = { requestTest(ManualCheck.Kind.O2) },
++                onAcTest = { requestTest(ManualCheck.Kind.AC) },
+                 onCancelTest = { AppBridge.cancelAcTest() },
+                 onAnalyze = { reportDays = it },
+             ),
+diff --git a/android/app/src/main/java/com/chetrao/figoobd/HealthBoard.java b/android/app/src/main/java/com/chetrao/figoobd/HealthBoard.java
+index 283d263..e17c238 100644
+--- a/android/app/src/main/java/com/chetrao/figoobd/HealthBoard.java
++++ b/android/app/src/main/java/com/chetrao/figoobd/HealthBoard.java
+@@ -26,6 +26,21 @@ final class HealthBoard {
+     private static int n(JSONObject m, String k) { JSONObject o = m == null ? null : m.optJSONObject(k); return o == null ? 0 : o.optInt("n"); }
+     private static String when(long t) { return t <= 0 ? "" : " (" + new SimpleDateFormat("dd MMM HH:mm", Locale.US).format(new Date(t)) + ")"; }
+
++    static Row oxygenRow(JSONObject o2) {
++        String title = "Front O2 sensor response";
++        String about = "Only a switching sensor can be assessed this way. A workshop can confirm abnormal readings.";
++        if (o2 == null) return new Row(title, "none", "No usable O₂ test yet.", about);
++        int n = o2.optInt("n", -1), cr = o2.optInt("crossings", -1);
++        double min = o2.optDouble("min", Double.NaN), max = o2.optDouble("max", Double.NaN);
++        // A score needs at least one reading per second on average and valid PID 14 bounds.
++        if (n < 8 || o2.optInt("secs") != 8 || cr < 0 || cr >= n ||
++                !Double.isFinite(min) || !Double.isFinite(max) || min < 0 || max > 1.275 || min > max)
++            return new Row(title, "none", "Inconclusive. Too few or invalid O₂ readings.", about);
++        String level = max - min < 0.4 ? "bad" : cr >= 5 ? "ok" : cr >= 3 ? "watch" : "bad";
++        return new Row(title, level, String.format(Locale.US,
++                "%d switches in 8 s, range %.2f–%.2f V (%s)", cr, min, max, o2.optString("cond")), about);
++    }
++
+     static List<Row> build(Context c) {
+         List<Row> rows = new ArrayList<>();
+         JSONObject h = Store.readJson(c, "last-health.json");
+@@ -83,12 +98,7 @@ final class HealthBoard {
+             rows.add(new Row("Idle quality & engine vacuum", lvl, String.format(Locale.US, "Idle %.0f rpm, wobble ±%.0f rpm, manifold %.0f kPa", ir, Double.isNaN(irs) ? 0 : irs, map), "Steady idle (wobble under ±40 rpm) and 25–40 kPa manifold pressure are healthy."));
+         }
+         // 6. Front O2 sensor speed
+-        if (o2 == null) rows.add(new Row("Front O2 sensor response", "none", "Runs automatically when warm, or tap 'O2 sensor test'.", "A healthy sensor flips rich/lean quickly. A lazy one hurts mileage and the catalyst."));
+-        else {
+-            int cr = o2.optInt("crossings"); double mn = o2.optDouble("min", 0), mx = o2.optDouble("max", 0);
+-            String lvl = mx - mn < 0.4 ? "bad" : cr >= 5 ? "ok" : cr >= 3 ? "watch" : "bad";
+-            rows.add(new Row("Front O2 sensor response", lvl, String.format(Locale.US, "%d switches in 8 s, range %.2f–%.2f V (%s)", cr, mn, mx, o2.optString("cond")), "Healthy: swings ~0.1 to 0.8 V and switches several times in 8 s. Fewer switches at idle can be normal; recheck at 2,000–2,500 rpm."));
+-        }
++        rows.add(oxygenRow(o2));
+         // 7. Thermostat
+         if (m == null || m.isNull("maxCoolant")) rows.add(new Row("Thermostat & cooling", "none", "Needs a drive from a cold start.", "Engine should reach 85–100 °C within ~10 minutes of driving and stay there."));
+         else {
+diff --git a/android/app/src/main/java/com/chetrao/figoobd/LoggerService.java b/android/app/src/main/java/com/chetrao/figoobd/LoggerService.java
+index 7827a57..cae0b99 100644
+--- a/android/app/src/main/java/com/chetrao/figoobd/LoggerService.java
++++ b/android/app/src/main/java/com/chetrao/figoobd/LoggerService.java
+@@ -43,12 +43,8 @@ public class LoggerService extends Service {
+     static volatile String liveText = "";
+     static volatile String tripText = "";
+     static volatile String healthText = "No health check yet.";
+-    static volatile boolean snapshotRequested = false;
+-    static volatile boolean o2Requested = false;
+-    static volatile boolean acRequested = false;
+-    static volatile boolean acCancel = false;
+-    static volatile String acText = "";
+-    static volatile boolean testingAc;
++    final ManualCheck manual = new ManualCheck();
++    volatile boolean acCancel;
+     static final java.util.concurrent.ConcurrentHashMap<String, Double> liveMap = new java.util.concurrent.ConcurrentHashMap<>();
+     private static final ArrayDeque<String> LOG = new ArrayDeque<>();
+
+@@ -159,7 +155,7 @@ public class LoggerService extends Service {
+         if (elm != null) elm.close();
+         endTrip("logging stopped");
+         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+-        acText = ""; testingAc = acRequested = acCancel = false;
++        manual.finish("Test interrupted. Logging stopped.");
+         status = "Stopped";
+         liveMap.clear();
+         instance = null;
+@@ -172,6 +168,7 @@ public class LoggerService extends Service {
+         while (!stop) {
+             try {
+                 if (elm == null || !elm.isOpen()) {
++                    interruptManual();
+                     carReady = false;
+                     String addr = prefs.getString("addr", null);
+                     if (addr == null || addr.isEmpty()) { setStatus("Pick your adapter in Garage"); sleep(5000); continue; }
+@@ -213,13 +210,20 @@ public class LoggerService extends Service {
+                 setStatus("Scanner lost, retrying");
+                 sleep(3000);
+             } catch (Exception e) {
++                interruptManual();
+                 log("!!", "error: " + e);
+                 sleep(2000);
+             }
+         }
+     }
+
++    private void interruptManual() {
++        acPhase = 0;
++        manual.finish("Test interrupted. Check the connection and retry while parked.");
++    }
++
+     private void checkLost() {
++        interruptManual();
+         liveMap.clear();
+         V.clear();
+         volt = null;
+@@ -229,8 +233,8 @@ public class LoggerService extends Service {
+     private void pauseJourney() {
+         if (acPhase > 0) {
+             acPhase = 0;
+-            testingAc = false;
+-            acText = "Test interrupted. Restart while parked.";
++            manual.finish("A/C test interrupted. Engine reading lost.");
++            setStatus("Logging");
+         }
+         if (trip == null) return;
+         long now = System.currentTimeMillis();
+@@ -525,14 +529,28 @@ public class LoggerService extends Service {
+
+     // ---------------------------------------------------------------- automatic checks
+     private void autoTasks() throws IOException {
+-        if (acRequested) { acRequested = false; startAcTest(); }
+-        if (acPhase > 0) return; // keep polling steady during the A/C test
+-        if (o2Requested) { o2Requested = false; o2Test("on request"); return; }
+-        if (trip == null) {
+-            if (snapshotRequested) { snapshotRequested = false; takeSnapshot("manual"); }
++        if (stop || acPhase > 0) return;
++        ManualCheck.Kind kind = manual.begin(android.os.SystemClock.elapsedRealtime());
++        if (kind != null) {
++            if (numOr("0C", 0) <= 300 || numOr("0D", -1) != 0)
++                manual.finish("Test blocked. Need a running engine and a stationary speed reading.");
++            else if (kind == ManualCheck.Kind.AC) startAcTest();
++            else if (kind == ManualCheck.Kind.O2) {
++                if (!supported.contains("14")) manual.finish("O₂ switching test unavailable on this vehicle.");
++                else if (numOr("05", 0) < 80 || numOr("03", 0) != 2)
++                    manual.finish("O₂ test blocked. Need a warm engine and closed-loop fuel readings.");
++                else {
++                    lastO2 = System.currentTimeMillis();
++                    manual.finish(o2Test("on request"));
++                }
++            } else {
++                boolean complete = takeSnapshot("manual");
++                manual.finish(complete ? "Health check finished. Review the readings in Health."
++                        : "Health check incomplete. Some readings were unavailable.");
++            }
+             return;
+         }
+-        if (snapshotRequested) { snapshotRequested = false; takeSnapshot("manual"); return; }
++        if (trip == null) return;
+         if (!startSnapDone) { startSnapDone = true; takeSnapshot("start of trip"); return; }
+         long now = System.currentTimeMillis();
+         double warmFor = warmAt == null ? 0 : (now - tripStart) / 1000.0 - warmAt;
+@@ -545,14 +563,21 @@ public class LoggerService extends Service {
+         }
+     }
+
+-    private void o2Test(String cond) throws IOException {
++    private String o2Test(String cond) throws IOException {
+         evt("test", "O2 switching test (" + cond + ")");
+         List<double[]> pts = new ArrayList<>();
+-        long t0 = System.currentTimeMillis();
+-        while (System.currentTimeMillis() - t0 < 8000 && !stop) {
++        long t0 = android.os.SystemClock.elapsedRealtime();
++        while (android.os.SystemClock.elapsedRealtime() - t0 < 8000 && !stop) {
+             int[] b = Obd.bytesFor(cmd("0114", 1500), "4114", 2);
+-            if (b != null) pts.add(new double[]{System.currentTimeMillis() - t0, b[0] / 200.0});
++            long elapsed = android.os.SystemClock.elapsedRealtime() - t0;
++            if (b != null) pts.add(new double[]{elapsed, b[0] / 200.0});
++            if ("on request".equals(cond))
++                manual.update("O₂ test running. Stay parked. " + Math.min(8, elapsed / 1000) +
++                        " of 8 seconds · " + pts.size() + " readings");
+         }
++        if (stop) return "O₂ test interrupted.";
++        if (pts.size() > 1 && pts.get(pts.size() - 1)[0] - pts.get(0)[0] < 6000)
++            return "O₂ test inconclusive. Readings covered too little of the test.";
+         int cross = 0; double mn = 9, mx = -1;
+         for (int i = 0; i < pts.size(); i++) {
+             double v = pts.get(i)[1];
+@@ -567,9 +592,12 @@ public class LoggerService extends Service {
+             o.put("rpm", V.get("0C") == null ? JSONObject.NULL : V.get("0C"));
+             o.put("coolant", V.get("05") == null ? JSONObject.NULL : V.get("05"));
+             try { Double fs = num("03"); o.put("closedLoop", fs != null && fs == 2); } catch (Exception ignored) {}
++            HealthBoard.Row result = HealthBoard.oxygenRow(o);
++            if (result.level.equals("none")) return result.verdict + " Previous readings are unchanged.";
+             if (trip != null) o2tests.put(o);
+             Store.saveJson(this, "last-o2.json", o);
+-        } catch (Exception ignored) {}
++            return "O₂ test finished. " + result.verdict;
++        } catch (Exception ignored) { return "O₂ test inconclusive. Could not process the readings."; }
+     }
+
+     private JSONArray monitors(int[] st) {
+@@ -624,7 +652,7 @@ public class LoggerService extends Service {
+
+     private JSONArray toJson(List<String> l) { return l == null ? null : new JSONArray(l); }
+
+-    private void takeSnapshot(String label) throws IOException {
++    private boolean takeSnapshot(String label) throws IOException {
+         evt("snapshot", label);
+         setStatus("Running health check (" + label + ")");
+         JSONObject s = new JSONObject();
+@@ -685,6 +713,7 @@ public class LoggerService extends Service {
+         Store.saveLastHealth(this, s);
+         healthText = Store.healthSummary(s);
+         setStatus("Logging");
++        return !s.has("error") && s.has("status") && !s.isNull("stored") && !s.isNull("pending");
+     }
+
+     // ---------------------------------------------------------------- A/C test
+@@ -695,7 +724,10 @@ public class LoggerService extends Service {
+     private static final String[] AC_SAY = {"", "Keep the A/C OFF (fan can stay off)", "Turn the A/C ON: coldest setting, fan on medium", "Turn the A/C OFF again"};
+
+     private void startAcTest() {
+-        if (numOr("0C", 0) < 300) { acText = "A/C test needs the engine running. Start the engine and try again."; return; }
++        if (num("04") == null || numOr("05", 0) < 80) {
++            manual.finish("A/C test blocked. Need engine load and warm coolant readings.");
++            return;
++        }
+         acLoad = new Stat[]{null, new Stat(), new Stat(), new Stat()};
+         acRpm = new Stat[]{null, new Stat(), new Stat(), new Stat()};
+         acVolt = new Stat[]{null, new Stat(), new Stat(), new Stat()};
+@@ -707,23 +739,29 @@ public class LoggerService extends Service {
+     }
+
+     private void setAcPhase(int ph) {
+-        testingAc = true; acPhase = ph; acPhaseStart = System.currentTimeMillis();
++        acPhase = ph; acPhaseStart = System.currentTimeMillis();
++        manual.update("Step " + ph + " of 3: " + AC_SAY[ph] + ". Stay parked.");
+         if (ph >= 1 && ph <= 3) { acCoolStart[ph] = num("05"); evt("ac_test", "phase " + ph + ": " + AC_SAY[ph]); beep(); setStatus("A/C test: " + AC_SAY[ph]); }
+     }
+
+     private void acTick() {
+         if (acPhase == 0) return;
+-        if (acCancel) { acPhase = 0; testingAc = false; acText = "A/C test cancelled."; evt("ac_test", "cancelled"); setStatus("Logging"); return; }
++        if (acCancel || numOr("0D", -1) != 0 || num("04") == null) {
++            acPhase = 0;
++            manual.finish(acCancel ? "A/C test cancelled." : "A/C test stopped. Lost stationary or load reading.");
++            evt("ac_test", "cancelled");
++            setStatus("Logging");
++            return;
++        }
+         long now = System.currentTimeMillis();
+         double el = (now - acPhaseStart) / 1000.0;
+-        double spd = numOr("0D", 0);
+         Double load = num("04"), rpm = num("0C");
+         acLoad[acPhase].add(load); acRpm[acPhase].add(rpm);
+         if (volt != null) acVolt[acPhase].add(volt);
+         if (acPhase == 2 && load != null) acOnLoad.add(new double[]{el, load});
+         try { JSONArray r = new JSONArray(); r.put((Object) Double.valueOf(Stat.r(el + (acPhase == 1 ? 0 : acPhase == 2 ? 120 : 300)))); r.put(acPhase); r.put(load == null ? JSONObject.NULL : (Object) Double.valueOf(Stat.r(load))); r.put(rpm == null ? JSONObject.NULL : (Object) rpm); r.put(volt == null ? JSONObject.NULL : (Object) volt); acSamples.put(r); } catch (Exception ignored) {}
+         int left = (int) Math.max(0, AC_SECS[acPhase] - el);
+-        acText = "Step " + acPhase + " of 3: " + AC_SAY[acPhase] + "\n" + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + " left. Stay parked, engine idling, foot off the pedal." + (spd > 3 ? "\nCar is moving: stop for an accurate result." : "");
++        manual.update("Step " + acPhase + " of 3: " + AC_SAY[acPhase] + "\n" + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + " left. Stay parked, engine idling, foot off the pedal.");
+         if (el >= AC_SECS[acPhase]) {
+             if (acPhase < 3) setAcPhase(acPhase + 1);
+             else finishAcTest();
+@@ -731,7 +769,6 @@ public class LoggerService extends Service {
+     }
+
+     private void finishAcTest() {
+-        testingAc = false;
+         acPhase = 0;
+         beep();
+         JSONObject res = new JSONObject();
+@@ -766,9 +803,9 @@ public class LoggerService extends Service {
+             res.put("level", level); res.put("verdict", verdict);
+             if (trip != null) trip.put("acTest", res);
+             Store.saveJson(this, "last-ac.json", res);
+-            acText = "A/C test finished. " + verdict;
++            manual.finish("A/C test finished. " + verdict);
+             evt("ac_test", "finished: " + level);
+-        } catch (Exception e) { acText = "A/C test failed: " + e.getMessage(); }
++        } catch (Exception e) { manual.finish("A/C test failed: " + e.getMessage()); }
+         setStatus("Logging");
+     }
+
+diff --git a/android/app/src/main/java/com/chetrao/figoobd/ManualCheck.java b/android/app/src/main/java/com/chetrao/figoobd/ManualCheck.java
+new file mode 100644
+index 0000000..be153f9
+--- /dev/null
++++ b/android/app/src/main/java/com/chetrao/figoobd/ManualCheck.java
+@@ -0,0 +1,49 @@
++package com.chetrao.figoobd;
++
++/** Single manual request per logger. Only the polling thread can acknowledge the start. */
++final class ManualCheck {
++    enum Kind {
++        AC("A/C test"), O2("O₂ test"), FULL("Full health check");
++        final String label;
++        Kind(String label) { this.label = label; }
++    }
++
++    private Kind pending, active;
++    private long requestedAt;
++    private String message = "";
++
++    synchronized void request(Kind kind, long now) {
++        if (pending != null || active != null) return;
++        pending = kind;
++        requestedAt = now;
++        message = kind.label + " requested. Waiting for the next car reading.";
++    }
++
++    synchronized String text(long now) {
++        if (pending != null && now - requestedAt >= 15000)
++            finish(pending.label + " did not start within 15 seconds. Check the connection and retry.");
++        return message;
++    }
++
++    synchronized Kind begin(long now) {
++        text(now); // Expire even when the app is in the background.
++        if (pending == null) return null;
++        active = pending;
++        pending = null;
++        message = active.label + " running. Stay parked.";
++        return active;
++    }
++
++    synchronized boolean acRunning() { return active == Kind.AC; }
++
++    synchronized void update(String text) {
++        if (active != null) message = text;
++    }
++
++    synchronized void finish(String text) {
++        if (active != null || pending != null) {
++            message = text;
++            active = pending = null;
++        }
++    }
++}
+diff --git a/android/app/src/main/java/com/chetrao/figoobd/ui/health/HealthScreens.kt b/android/app/src/main/java/com/chetrao/figoobd/ui/health/HealthScreens.kt
+index c1fbb4a..708706d 100644
+--- a/android/app/src/main/java/com/chetrao/figoobd/ui/health/HealthScreens.kt
++++ b/android/app/src/main/java/com/chetrao/figoobd/ui/health/HealthScreens.kt
+@@ -124,7 +124,7 @@ fun HealthScreen(state: HealthState, actions: HealthActions = HealthActions(), o
+                 }
+             }
+             item { TestCard("Full health check", "Reads fault codes, self-tests and every sensor once. Engine running, car parked.", "about 1 min", state.logging, actions.onFullCheck) }
+-            item { TestCard("Oxygen sensor test", "Engine warm. When asked, hold about 2,000 rpm for 8 seconds.", "8 seconds", state.logging, actions.onO2Test) }
++            item { TestCard("Oxygen sensor test", "Stay parked with the engine warm and idling. Requires a supported switching sensor.", "8 seconds", state.logging, actions.onO2Test) }
+             item { TestCard("A/C test", "Parked, engine warm and idling. Switch the A/C on and off when the app asks.", "7 min", state.logging && !state.testing, actions.onAcTest) }
+             fullWidth { SectionHeader("Review my trips") }
+             fullWidth { AnalysisCard(actions.onAnalyze) }
+diff --git a/android/app/src/test/java/com/chetrao/figoobd/DiagnosticFeedbackTest.java b/android/app/src/test/java/com/chetrao/figoobd/DiagnosticFeedbackTest.java
+new file mode 100644
+index 0000000..a3a7b67
+--- /dev/null
++++ b/android/app/src/test/java/com/chetrao/figoobd/DiagnosticFeedbackTest.java
+@@ -0,0 +1,62 @@
++package com.chetrao.figoobd;
++
++import org.json.JSONObject;
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class DiagnosticFeedbackTest {
++    private static JSONObject capture(int samples, int crossings, Object min, Object max) throws Exception {
++        return new JSONObject().put("secs", 8).put("n", samples).put("crossings", crossings)
++                .put("min", min).put("max", max).put("cond", "on request");
++    }
++
++    @Test public void emptyCaptureCannotLowerHealthScore() throws Exception {
++        assertEquals("none", HealthBoard.oxygenRow(null).level);
++        HealthBoard.Row empty = HealthBoard.oxygenRow(capture(0, 0, JSONObject.NULL, JSONObject.NULL));
++        assertEquals("none", empty.level);
++        assertTrue(empty.verdict.contains("Inconclusive"));
++    }
++
++    @Test public void sparseIncompleteAndMalformedCaptureStayUnscored() throws Exception {
++        assertEquals("none", HealthBoard.oxygenRow(capture(2, 1, 0.1, 0.8)).level);
++        assertEquals("none", HealthBoard.oxygenRow(capture(24, 6, 0.1, 0.8).put("secs", 3)).level);
++        assertEquals("none", HealthBoard.oxygenRow(capture(24, 6, JSONObject.NULL, 0.8)).level);
++        assertEquals("none", HealthBoard.oxygenRow(capture(24, 6, 0.9, 0.8)).level);
++        assertEquals("none", HealthBoard.oxygenRow(capture(24, 24, 0.1, 0.8)).level);
++    }
++
++    @Test public void validZeroCrossingsDifferFromMissingData() throws Exception {
++        assertEquals("bad", HealthBoard.oxygenRow(capture(24, 0, 0.1, 0.2)).level);
++        assertEquals("ok", HealthBoard.oxygenRow(capture(24, 6, 0.1, 0.85)).level);
++    }
++
++    @Test public void onlyPollingLoopConfirmsAndBusyRequestsCannotStartLater() {
++        ManualCheck test = new ManualCheck();
++        for (ManualCheck.Kind kind : ManualCheck.Kind.values()) {
++            test.request(kind, 0);
++            assertTrue(test.text(1).contains("requested"));
++            assertFalse(test.acRunning());
++            test.request(ManualCheck.Kind.FULL, 2);
++            assertEquals(kind, test.begin(3));
++            assertTrue(test.text(4).contains("running"));
++            assertEquals(kind == ManualCheck.Kind.AC, test.acRunning());
++            test.request(ManualCheck.Kind.O2, 5);
++            assertNull(test.begin(6));
++            test.finish("Done");
++            assertEquals("Done", test.text(7));
++            assertFalse(test.acRunning());
++            assertNull(test.begin(8));
++        }
++    }
++
++    @Test public void timeoutAndDisconnectPreventDelayedStarts() {
++        ManualCheck test = new ManualCheck();
++        test.request(ManualCheck.Kind.O2, 0);
++        assertNull(test.begin(15000));
++        assertTrue(test.text(15001).contains("did not start"));
++        test.request(ManualCheck.Kind.AC, 20000);
++        test.finish("Disconnected");
++        assertNull(test.begin(20001));
++        assertEquals("Disconnected", test.text(20002));
++    }
++}

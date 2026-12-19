@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarPulse • Guided walkthrough</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#0b292c;--muted:#526b6e;--teal:#006e70;--edge:#d7e3e3;--brand:#9af2e2;--red:#a03812;--pale:#e0f5f0;--paper:#f1f5f4;--warm:#fff1e6}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.43 "Segoe UI",system-ui,-apple-system,sans-serif;letter-spacing:-.013em;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
+button,select{cursor:pointer}
+button{background:none;border:0;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:8px 14px;border-radius:11px}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ed9444;outline-offset:3px}
+header,nav,.pair,.line,.actions,footer,.top,.switch,.keys{display:flex;align-items:center}
+header,footer,.top,.line,.actions{justify-content:space-between}
+header,footer{gap:15px}
+header{padding:20px 0}
+nav{gap:4px;padding:4px;background:#dee8e7;border-radius:15px}
+nav button{color:#375c5d;font-size:15px;min-height:43px;padding:8px 18px}
+nav [aria-pressed=true]{background:white;box-shadow:0 2px 5px #092a281a;color:var(--teal)}
+svg{display:block}
+.brand{display:flex;align-items:center;gap:10px;font-weight:810;font-size:25px;letter-spacing:-.055em}
+.brand svg{background:var(--teal);border-radius:12px}
+.wrap{width:min(1190px,93vw);margin:0 auto}
+main{display:grid;grid-template-columns: minmax(0, .94fr) minmax(0,1.12fr);border-radius:27px;background:#fff;overflow:hidden;box-shadow:0 14px 42px #1a3f4210,0 1px 4px #1a3f4214;min-height:clamp(525px,72vh,690px)}
+aside,section{padding:clamp(25px,3.25vw,49px);display:flex;flex-direction:column;justify-content:space-between;gap:20px;min-width:0}
+aside{background:#092f32;color:white;position:relative;isolation:isolate}
+aside:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 82% 76% at 63% 81%,#10676a 0%,#0d494a44 61%,transparent 82%);z-index:-1}
+.eyebrow,.meta,.status,.chips,.tag{font-size:13px;font-weight:720;letter-spacing:.075em;text-transform:uppercase}
+.eyebrow{color:var(--brand);display:flex;align-items:center;gap:10px}
+.eyebrow:before{content:"";height:2px;width:22px;background:currentColor}
+h1,h2,p,h3{margin:0}
+h1{font-size:clamp(36px,3.8vw,56px);font-weight:715;line-height:1.08;letter-spacing:-.055em;margin:20px 0 13px}
+aside p{font-size:clamp(16px,1.4vw,20px);color:#d4e7e5;max-width:38ch;line-height:1.49}
+.illustration{margin:0 -4%}
+.illustration svg{width:100%;height:auto;max-height:220px}
+.badge{display:flex;align-items:center;gap:10px;color:#bfe2dc;font-size:14px;font-weight:530}
+.badge:before{content:"";border:2px solid var(--brand);border-radius:50%;height:7px;width:7px}
+.meta{color:var(--teal)}
+.top{gap:12px}
+.progress{display:flex;gap:5px;flex:1;max-width:150px}
+.progress i{height:5px;flex:1;border-radius:5px;background:var(--edge)}
+.progress i.done{background:var(--teal)}
+h2{font-size:clamp(25px,2.35vw,36px);letter-spacing:-.045em;line-height:1.15;margin:14px 0 0}
+.muted,.note,small{color:var(--muted)}
+.muted{margin-top:6px}
+.note,small{display:block;font-size:14px;line-height:1.45}
+.note{margin-top:12px}
+b,strong{font-weight:700}
+.line{gap:13px;padding:16px 0;border-bottom:1px solid var(--edge)}
+.line:last-child{border:0}
+.line>div{flex:1}
+.line span,.line strong,.line b{display:block}
+.line .status,.tag{font-size:12px;letter-spacing:.03em;white-space:nowrap}
+.line b{font-size:18px}
+mark,.tag{display:inline-flex;border-radius:8px;color:#075b55;background:var(--pale);padding:5px 9px;font-weight:720}
+.warn,.hot{background:var(--warm);color:var(--red)}
+.box{border:1px solid var(--edge);border-radius:14px;padding:15px 18px}
+.box b{display:block;margin-bottom:4px}
+.tint{background:var(--pale);border-color:transparent}
+.hot{border-color:transparent}
+.stamp{height:45px;width:45px;flex:0 0 auto;border-radius:50%;display:grid!important;place-items:center;background:#eaf1f1;color:#345a5b}
+.stamp.warn{color:var(--red);background:var(--warm)}
+.stamp.good{color:#09675d;background:var(--pale)}
+.actions{gap:12px;margin-top:2px}
+.primary{background:var(--teal);color:white;flex:1;justify-content:space-between;text-align:left;font-size:17px;padding:15px 20px;min-height:56px;border-radius:14px}
+.primary:hover{background:#005456}
+.primary svg{flex:none}
+.back{height:56px;width:56px;border:1px solid var(--edge);border-radius:14px}
+.back:hover:not(:disabled),.secondary:hover,.reset:hover{background:#eaf3f1}
+.secondary{font-size:15px;color:var(--teal);padding:8px 10px;border:1px solid var(--edge);background:white;border-radius:10px}
+.stack{display:grid;gap:13px}
+.pair{gap:14px;flex-wrap:wrap}
+.pair .box{flex:1;min-width:120px}
+.big{display:block;font-size:clamp(30px,3vw,41px);font-weight:730;line-height:1.2;letter-spacing:-.045em}
+.bars{display:grid;gap:13px;margin-bottom:19px}
+.bar{display:grid;grid-template-columns:48px minmax(28px,1fr) 64px;align-items:center;gap:10px;font-size:15px}
+.bar i{height:13px;border-radius:6px;background:#ecf0ef;display:block;overflow:hidden}
+.bar em{height:100%;border-radius:6px;background:#148a84;display:block}
+.bar b{text-align:right}
+details{font-size:15px}
+summary{font-weight:675;cursor:pointer;color:var(--teal);padding:7px 0}
+.evidence p{margin:7px 0 0}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+label{font-size:14px;font-weight:610;color:#3b5c60;display:block}
+input,select{display:block;margin:4px 0 0;padding:8px;border-radius:10px;border:1px solid #bdcecd;background:#fff;color:var(--ink);width:100%;font-weight:650;font-size:17px;min-height:46px}
+input:focus,select:focus{border-color:var(--teal)}
+.price{font-size:23px;font-weight:720;letter-spacing:-.03em}
+.results{margin-top:15px;padding:13px 16px}
+.results .line{padding:5px 0;border:0}
+.results .line strong{font-size:19px}
+.switch{gap:8px;flex-wrap:wrap}
+.switch button{flex:1}
+.switch [aria-pressed=true]{color:var(--teal);background:var(--pale)}
+.quote .line{gap:9px;padding:10px 0}
+.quote select{width:106px;font-size:14px;min-height:42px}
+.quote b{font-size:16px}
+.total{padding-top:12px}
+.dialogue{font-size:20px;line-height:1.35;font-weight:650;letter-spacing:-.025em}
+footer{color:var(--muted);font-size:14px;padding:12px 0}
+.keys{gap:7px}
+kbd{border:1px solid #bdd0d0;padding:1px 6px;border-radius:6px;font:inherit;background:white}
+.reset{color:var(--teal);padding-inline:6px;font-size:15px}
+#app{outline:none}
+@media(min-width:851px) and (max-height:780px){
+header{padding:12px 0}footer{padding:4px 0}aside,section{padding:26px 33px;gap:16px}main{min-height:calc(100dvh - 144px)}.illustration svg{max-height:175px}.line{padding:13px 0}.box{padding:12px 15px}.stack{gap:9px}h1{font-size:clamp(38px,3.45vw,47px)}.muted{font-size:16px}h2{margin-top:10px}
+}
+@media(max-width:940px){.keys{display:none}nav button{padding:8px 12px}.line .tag{font-size:11px}.quote select{width:95px}.line{gap:8px}}
+@media(max-width:850px){
+.wrap{width:min(94vw,620px)}header{padding:15px 0;flex-wrap:wrap;gap:12px}.brand{font-size:22px}.brand svg{width:34px;height:34px}nav{width:100%;order:3}nav button{flex:1;padding:7px 5px;min-height:45px;font-size:14px}
+main{grid-template-columns:1fr;min-height:0;border-radius:20px}aside,section{padding:22px;gap:19px}aside{gap:12px}.illustration{display:none}h1{font-size:31px;margin:11px 0 7px;max-width:26ch}aside p{font-size:16px;max-width:52ch}.badge{font-size:13px}.eyebrow,.meta{font-size:12px}section{font-size:16px}.line{padding:12px 0}.line b{font-size:17px}.quote b{font-size:15px}footer{font-size:13px}.box{padding:13px}.top .progress{max-width:105px}.reset{min-height:42px}
+}
+@media(max-width:460px){.wrap{width:95vw}.line .tag{white-space:normal;max-width:85px;padding:5px;text-align:center}.stamp{display:none!important}aside,section{padding:19px}.primary{font-size:16px;padding:13px}.quote .line{display:grid;grid-template-columns:1fr auto}.quote select{grid-column:1/-1;width:100%;min-height:48px}.actions{gap:8px}.switch{gap:6px}.switch button{min-height:48px}.fields{gap:8px}.pair{gap:8px}.pair .box{min-width:106px;padding:11px}.big{font-size:29px}.stack{gap:10px}nav button{min-height:48px}.price{font-size:21px}h2{font-size:25px}.note,small{font-size:14px}.secondary{min-height:48px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="brand"><svg width="41" height="41" viewBox="0 0 40 40" aria-hidden="true"><path d="M5 21h8l4-10 6 18 4-8h8" fill="none" stroke="#a4f7e6" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></svg>CarPulse</div>
+<nav aria-label="Choose a case"><button data-go="fleet">Van 07 · v0.5</button><button data-go="owner">Figo · Concept</button></nav>
+<button class="reset" data-go="reset"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4v7h7M4 11a8.5 8.5 0 1 1 1 6"/></svg>Reset</button>
+</header>
+<main id="app" tabindex="-1" aria-live="polite"></main>
+<footer><span>Interactive simulation · Synthetic data · No live AI or external actions</span><span class="keys"><kbd>←</kbd><kbd>→</kbd> Navigate</span></footer>
+</div>
+<script>
+'use strict'
+const byId=id=>document.getElementById(id),app=byId('app');
+const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(n);
+const ico=(d,w=23)=>'<svg width="'+w+'" height="'+w+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>';
+const next=ico('M4 12h16m-7-7 7 7-7 7'),back=ico('M20 12H4m7-7-7 7 7 7'),check=ico('M4 13l5 5L20 6'),temp=ico('M9 13V5a3 3 0 1 1 6 0v8a5 5 0 1 1-6 0M12 16V8M6 7H4m2 4H4'),date=ico('M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M7 3v4m10-4v4M3 10h18M8 15h4'),book=ico('M3 5q5-3 9 0 4-3 9 0v15q-5-3-9 0-5-3-9 0ZM12 5v15');
+function vehicle(house){
+ const wheel=x=>'<g transform="translate('+x+',158)"><circle r="30" fill="#082328"/><circle r="24" fill="#112f37" stroke="#436069" stroke-width="2"/><circle r="17" fill="#a6bdbe"/><circle r="12" fill="#294851" stroke="#789597" stroke-width="4"/><circle r="6" fill="#b8d6d5"/></g>';
+ const van='<path d="M58 147V62Q58 39 85 39H286Q312 39 324 57l39 50 32 7q19 5 19 23v17H58Z" fill="url(#metal)"/><path d="M59 128h353v22H59Z" fill="#58b7aa"/><path d="M65 60Q66 50 76 50H284q19 0 28 13l31 41H65Z" fill="url(#glass)"/><path d="M140 50v55m68-55v55m55-55v55" stroke="#c2ded9" stroke-width="7"/><path d="M72 56h54L89 101H72Zm216 0 9 3-26 38V75Z" fill="#fff" opacity=".13"/><path d="M262 46v99m78-38v28m-196-25h103m-105-3v36" fill="none" stroke="#709895" stroke-width="1.5"/><rect x="275" y="111" width="16" height="4" rx="2" fill="#28535a"/><rect x="335" y="95" width="17" height="13" rx="5" fill="#234c51"/><path d="M58 103h8v23h-8Z" fill="#f57d47"/><path d="M388 117l13 2 10 8h-21Z" fill="#fff3c2"/><path d="M54 143h357v18H54Z" fill="#163940"/><text x="219" y="144" fill="#074641" font-size="16" font-weight="750">07</text>';
+ const car='<path d="M47 143v-31q0-10 14-15l40-49q5-6 14-7 64-10 129 1 16 3 31 13l62 44 65 15q22 6 22 26v16H47Z" fill="url(#metal)"/><path d="M88 97l25-44q65-12 128-1 16 2 30 13l44 33Z" fill="url(#glass)"/><path d="M174 46v54M104 98h209" stroke="#b7dcd6" stroke-width="7"/><path d="M113 56h43l-33 37H93Z" fill="white" opacity=".12"/><path d="M53 130h366v22H53Z" fill="#57b9ac"/><path d="M175 102v44m132-44v39M84 106v16m27-13h15m62 0h15" stroke="#39757a" stroke-width="2.5"/><rect x="300" y="89" width="24" height="13" rx="5" fill="#234c51"/><path d="M44 144h382v17H44Z" fill="#163940"/><path d="M47 104h18v19H47Z" fill="#f57d47"/><path d="M383 115l25 4 12 11h-24Z" fill="#fff3c2"/>';
+ return '<svg viewBox="0 0 476 216" aria-label="'+(house?'Hatchback':'Van 07')+'" role="img"><defs><linearGradient id="metal" x2="0" y2="1"><stop stop-color="#edfef9"/><stop offset=".65" stop-color="#cbebe4"/><stop offset="1" stop-color="#95bfbb"/></linearGradient><linearGradient id="glass" x2="0.25" y2="1"><stop stop-color="#28565e"/><stop offset="1" stop-color="#0e353a"/></linearGradient></defs><path d="M1 183h474M9 179V113h20V72h21v108m290-30V77h40V55h29v37h40v92" stroke="#57afac" stroke-width="1.3" fill="none" opacity=".42"/><ellipse cx="241" cy="186" rx="206" ry="9" fill="#032629" opacity=".65"/>'+(house?car:van)+wheel(116)+wheel(355)+'<path d="M15 199h66m29 0h62m22 0h79m23 0h55m22 0h85" stroke="#78d6c8" stroke-width="2" opacity=".4"/></svg>';
+}
+let mode='fleet',f=0,o=0,v=[50,99,5,1800],car='Figo',choices=['Ask','Ask','Defer','Approve'],saved=false,puc=0,err='';
+function row(name,sub,label='',style='',symbol=''){return '<div class="line">'+(symbol?'<span class="stamp '+style+'">'+symbol+'</span>':'')+'<div><b>'+name+'</b><small>'+sub+'</small></div>'+(label?'<span class="tag '+style+'">'+label+'</span>':'')+'</div>'}
+function bars(values){return '<div class="bars">'+values.map((t,i)=>'<div class="bar"><span>Trip '+(i+1)+'</span><i><em style="width:'+((t-90)/20*100)+'%;background:'+(t>102?'#d86432':'#168781')+'"></em></i><b>'+t+' °C</b></div>').join('')+'<small>Peak coolant temperatures · Scale 90–110 °C</small></div>'}
+const box=(a,b,c='')=>'<div class="box '+c+'"><b>'+a+'</b>'+b+'</div>';
+const note=a=>'<p class="note">'+a+'</p>';
+const tall=(label,value,desc,cls='')=>'<div class="box '+cls+'"><small>'+label+'</small><span class="big">'+value+'</span><small>'+desc+'</small></div>';
+const btn=(id,label)=>'<button class="secondary" data-go="'+id+'">'+label+'</button>';
+function fleet(){
+ switch(f){
+ case 0:return ['Morning review','Which vehicle needs attention first?','A rental operator has three vehicles and one inspection slot before the next booking.','Fleet overview','3 vehicles in this sample',
+ row('Van 07','Repeated temperature rises','Inspect first','warn',temp)+row('Bus 12','Service due in 7 days','Upcoming','',date)+row('Car 03','No recorded alerts','','good',check)+note('An empty alert list cannot establish vehicle safety.'),'Investigate Van 07'];
+ case 1:return ['Van 07 · Trip evidence','Two trips showed a rise at idle.','The three journeys covered 36 km. A single temperature peak cannot identify the cause.','Coolant history','2 of 3 trips flagged · Peak 105 °C',
+ bars([105,104,98])+box('CP-01 · Cooling trend','Compare similar drives and idle conditions. A peak alone cannot identify a fault. Ask a workshop to check cooling operation. Follow the vehicle manual for temperature warnings.','tint')+'<details class="evidence"><summary>Local guide · CP-05 · Coverage</summary><p>Missing readings do not rule out a fault. Compare multiple trips and ask a mechanic about warning lights or symptoms.</p></details>','Create workshop case'];
+ case 2:return ['Van 07 · Workshop','Give the technician a specific question.','The workshop can see what happened and which readings to review. The cause remains open.','Cooling inspection','Van 07 · Sample handover',
+ '<div class="stack">'+box('Evidence','Rising coolant at idle on two trips. Recorded peaks of 105 °C and 104 °C.')+box('Workshop question','Can you check cooling operation at idle and record what you find?','tint')+row('Inspection recorded','Two follow-up drives available.','Re-check','good',check)+'</div>','Compare follow-up drives'];
+ case 3:return ['Van 07 · Follow-up','Has the pattern returned?','Two more journeys show lower peaks. More comparable drives are needed before closing the case.','Peak coolant temperature','Before and after inspection',
+ '<div class="pair">'+tall('Before · 3 trips','105 °C','2 rises at idle','hot')+tall('After · 2 trips','97 °C','0 rises at idle','tint')+'</div><div style="margin-top:19px">'+bars([96,97])+'</div>'+box('Continue monitoring','Two trips cannot prove a repair or establish that a vehicle is safe to drive.'),'Test the business case'];
+ case 4:return ['Fleet · Pricing hypothesis','What would make this pay off?','Change the assumed downtime and test the monthly value for a rental operator. The next step is a pilot with comparable vehicles.','Monthly fleet economics','Illustrative inputs · Editable',
+ '<div class="fields">'+['Vehicles','Fee per vehicle (₹)','Fleet days avoided','Value per day (₹)'].map((l,i)=>'<label>'+l+'<input type="number" min="0" max="99999" step="1" inputmode="numeric" data-n="'+i+'" value="'+v[i]+'"></label>').join('')+'</div><div id="results" class="box tint results"></div>'+note('Avoided downtime is hypothetical. Hardware, setup and support costs are excluded. Track false alarms in the pilot.'),'Restart case']
+ }
+}
+function calc(){const q=v[0]*v[1],benefit=v[2]*v[3];byId('results').innerHTML='<div class="line"><span>Downtime value</span><b>'+money(benefit)+'</b></div><div class="line"><span>Monthly fee</span><b>'+money(q)+'</b></div><div class="line"><b>Net per month</b><strong>'+money(benefit-q)+'</strong></div>'+note(v[3]?'Break-even point · '+Math.ceil(q/v[3])+' whole fleet days avoided per month.':'Set a daily value to see the break-even point.')}
+const items=[['Engine air filter','Possible repeat',900],['Gear oil','Previously inspected',2400],['Wheel alignment','Previously recommended',1100],['Scheduled work','Request itemised details',4000]];
+function owner(){
+ if(car==='Swift')return ['Household · Swift','A separate file for every car.','This vehicle has no sample estimates or renewal tasks.','Swift','Bengaluru · Sample garage',
+ '<div class="switch"><button class="secondary" data-go="figo">Figo</button><button aria-pressed="true">Swift</button></div>'+note('No open work for this vehicle.'),'Return to Figo'];
+ switch(o){
+ case 0:return ['Bengaluru · Household','Is the workshop repeating a job?','The Figo has just switched service centres. Check a new estimate against earlier records before approving work.','My garage','Figo · 62,800 km · '+(puc===2?'18':'14')+' Dec 2026',
+ '<div class="switch"><button aria-pressed="true">Figo</button><button class="secondary" data-go="swift">Swift</button></div><div style="margin-top:15px">'+box('Figo · HSR Layout estimate','<span class="big">₹8,400</span><small>4 line items · One possible repeat</small>','tint')+row('Figo · PUC certificate',puc===2?'Valid until 18 Dec 2027':'Valid until 21 Dec 2026',['Due in 7 days','Retest needed','Confirmed'][puc],puc===2?'good':'warn',date)+'</div>'+btn('puc','Review certificate'),'Review estimate'];
+ case 1:return ['Figo · Original estimate','₹900 deserves a closer look.','Ask for clarification, approve or defer each line. A draft decision never changes the original quote or the service schedule.','HSR Layout · ₹8,400','Figo · 62,800 km · Sample estimate',
+ '<div class="quote">'+items.map(([name,subtitle,a],i)=>'<div class="line"><div><b>'+name+'</b><small style="'+(i===0?'color:var(--red)':'')+'">'+subtitle+'</small></div><strong>'+money(a)+'</strong><select aria-label="Decision for '+name+'" data-item="'+i+'">'+['Ask','Approve','Defer'].map(t=>'<option '+(choices[i]===t?'selected':'')+'>'+t+'</option>').join('')+'</select></div>').join('')+'</div>'+note('Only the draft changes. Nothing has been sent.'),'See prior invoice'];
+ case 2:return ['Figo · Service evidence','800 km since replacement.','The wording suggests a possible match. Confirm the part number and condition before deciding. An engine filter and cabin filter are different parts.','Jayanagar workshop','2 Nov 2026 · 62,000 km · Invoice page 1',
+ '<div class="stack">'+box('Prior invoice · Sample','<p class="dialogue">“Air cleaner element replaced”</p>','tint')+box('Question for the workshop','Can you show me why the filter needs replacing again?')+'</div>'+note('Gear oil was inspected. Wheel alignment was recommended. Neither entry confirms replacement or completion.'),'Add question for workshop'];
+ case 3:return ['Figo · Reconciliation','Only completed work enters the history.','Compare the invoice with the draft. The ₹900 line remains a question. No saving has been verified.','Sample final bill','HSR Layout · Original estimate ₹8,400',
+ '<div class="stack">'+box('Invoice · ₹4,000','Scheduled work completed. No filter replacement, gear oil change or wheel alignment recorded.')+box('Draft check',choices[3]==='Approve'?'Scheduled work matches the approved line.':'Scheduled work needs owner approval before confirmation.',choices[3]==='Approve'?'tint':'hot')+'</div>'+note('Approved lines absent from bill · '+(items.slice(0,3).filter((_,i)=>choices[i]==='Approve').map(x=>x[0]).join(', ')||'None')+'. Confirming saves only the completed demo line.'),saved?'Review PUC':choices[3]==='Approve'?'Confirm bill and review PUC':'Return to decisions'];
+ case 4:return ['Figo · PUC renewal','A certificate belongs to one vehicle.','Check the car, outcome and expiry date. Keep the original certificate when a test fails or the upload belongs to the Swift.','Pollution Under Control','Karnataka · Figo · Private diesel · BS IV',
+ '<div class="stack">'+box(puc===2?'Passing certificate confirmed':puc===1?'Retest needed':'Due in 7 days',puc===2?'Figo · Issued 18 Dec 2026. Valid until 18 Dec 2027.':'Figo · Original certificate valid until 21 Dec 2026.',puc===2?'tint':'hot')+(puc===1?'<div class="pair">'+btn('wrong','Try Swift certificate')+btn('bad','Try unreadable date')+'</div><p class="note" role="status">'+(err||'14 Dec 2026 · Failed test recorded. The original date remains in history.')+'</p>':'')+'<details><summary>Check testing centre</summary><p>HSR Layout · Sample centre · Authorisation unverified. Contact Karnataka Transport if the official list omits your state.</p></details></div>',puc===0?'Simulate a failed test':puc===1?'Advance to 18 Dec · Review pass':'See outcome'];
+ case 5:return ['Figo · Review certificate','Check the new date before saving.','The demo clock has advanced to 18 December. Confirm this sample certificate only for the Figo.','Passing certificate','Figo · 18 Dec 2026 · Sample',
+ box('Vehicle matches','Karnataka · Private diesel · BS IV','tint')+row('Issued','18 Dec 2026')+row('Valid until','18 Dec 2027')+note('This replaces the Figo reminder only. The earlier certificate and failed attempt stay in history.'),'Confirm Figo certificate'];
+ case 6:return ['Figo · Outcome','One car, one consistent history.','No messages, bookings, payments or official renewals occurred. Reset to replay the original household case.','Figo summary','Bengaluru · 18 Dec 2026',
+ row('Workshop',saved?'Filter replacement question saved. Nothing sent.':'Estimate still open. Nothing sent.')+row('Recorded work',saved?'Scheduled work · ₹4,000. No gear oil change recorded.':'No bill confirmed.')+row('Next PUC date','18 Dec 2027 · Prior records retained.','Confirmed','good',check)+note('The Swift file is unchanged.'),'Reset demo'];
+ }
+}
+function render(scroll=false){
+ const fleetMode=mode==='fleet',step=fleetMode?f:o,total=fleetMode?5:7,[tag,title,subtitle,heading,sub,body,cta]=fleetMode?fleet():owner();
+ document.querySelectorAll('nav button').forEach(el=>el.setAttribute('aria-pressed',el.dataset.go===mode));
+ app.innerHTML='<aside><div><div class="eyebrow">'+tag+'</div><h1>'+title+'</h1><p>'+subtitle+'</p></div><div class="illustration">'+vehicle(!fleetMode)+'</div><div class="badge">'+(fleetMode?'v0.5 walkthrough':'Proposed feature')+' · Synthetic data · Offline</div></aside><section><div><div class="top"><span class="meta">Step '+(step+1)+' of '+total+'</span><div class="progress">'+Array.from({length:total},(_,i)=>'<i class="'+(i<=step?'done':'')+'"></i>').join('')+'</div></div><h2>'+heading+'</h2><p class="muted">'+sub+'</p></div><div>'+body+'</div><div class="actions"><button class="back" aria-label="Previous step" data-go="back" '+(step===0&&(fleetMode||car==='Figo')?'disabled':'')+'>'+back+'</button><button class="primary" data-go="next">'+cta+next+'</button></div></section>';
+ if(fleetMode&&f===4)calc();
+ if(scroll){app.focus({preventScroll:true});window.scrollTo(0,0)}
+}
+function reset(){if(mode==='fleet'){f=0;v=[50,99,5,1800]}else{o=0;car='Figo';choices=['Ask','Ask','Defer','Approve'];puc=0;err='';saved=false}}
+function act(action){
+ if(action==='owner'||action==='fleet')mode=action;
+ else if(action==='reset')reset();
+ else if(action==='swift')car='Swift';
+ else if(action==='figo'||car==='Swift'&&mode==='owner')car='Figo';
+ else if(action==='puc')o=4;
+ else if(action==='wrong'||action==='bad')err=(action==='wrong'?'Wrong vehicle.':'Unreadable expiry.')+' Figo retest still needed. No change saved.';
+ else if(action==='back'){if(mode==='fleet')f=Math.max(f-1,0);else o=o===6?4:o===4&&!saved?0:Math.max(o-1,0)}
+ else if(action==='next'){
+ if(mode==='fleet'){if(f===4)reset();else f++}
+ else if(o===6)reset();
+ else if(o===5){puc=2;o=6}
+ else if(o===4){if(puc===0)puc=1;else o=puc===1?5:6}
+ else if(o===3){if(!saved&&choices[3]!=='Approve')o=1;else{saved=true;o=4}}
+ else {if(o===2)choices[0]='Ask';o++}
+ }
+ render(true)
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)act(b.dataset.go)});
+document.addEventListener('input',e=>{if(e.target.matches('[data-n]')){let input=e.target;let value=Math.max(0,Math.min(99999,Math.trunc(Number(input.value)||0)));if(input.value!=='')input.value=value;v[+input.dataset.n]=value;calc()}});
+document.addEventListener('change',e=>{if(e.target.matches('select'))choices[+e.target.dataset.item]=e.target.value});
+document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select,textarea'))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();act(e.key==='ArrowRight'?'next':'back')}});
+render()
+</script>
+</body>
+</html>
